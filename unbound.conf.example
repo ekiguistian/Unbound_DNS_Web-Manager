@@ -1,27 +1,27 @@
 server:
     # GENERAL
-    verbosity: 0
+    verbosity: 0 # Untuk produksi
     num-threads: 4 #Sesuaikan dengan vCPU Server
 
     # NETWORK
-    interface: 127.0.0.1
-    interface: 10.10.10.10
+    interface: 127.0.0.1 # Ip Loopback
+    interface: 10.10.10.10 # Sesuaikan dengan ip server
     port: 53
 
-    # PROTOCOL (Matikan IPv6 karena LXC di balik NAT IPv4)
+    # PROTOCOL (Matikan IPv6 Jika tidak punya IP Public)
     do-ip4: yes
-    do-ip6: no
+    do-ip6: no 
     do-udp: yes
     do-tcp: yes
 
-    # ACCESS CONTROL (Batasi ke lokal/private network saja)
+    # ACCESS CONTROL (Atur Aksess Lokal Atau Public)
     access-control: 127.0.0.0/8 allow
     access-control: 10.0.0.0/8 allow
     access-control: 172.16.0.0/12 allow
     access-control: 192.168.0.0/16 allow
     access-control: 0.0.0.0/0 refuse
 
-    # THREAD & SOCKET (Aman untuk LXC & Router NAT)
+    # THREAD & SOCKET (Thread Dan socket)
     so-reuseport: yes
     so-rcvbuf: 1m
     so-sndbuf: 1m
@@ -45,16 +45,16 @@ server:
     prefetch: yes
     prefetch-key: yes
 
-    # QUERY PERFORMANCE (Disesuaikan agar tidak membanjiri NAT conntrack)
+    # QUERY PERFORMANCE (Sesuaikan dengan Kebutuhan)
     outgoing-range: 200
-    num-queries-per-thread: 100
-    infra-cache-numhosts: 50000
+    num-queries-per-thread: 100 # Kuery di prosess per thread
+    infra-cache-numhosts: 50000 # Jumlah Host yang di cache
     jostle-timeout: 2000
 
     # SERVE EXPIRED
     serve-expired: yes
-    serve-expired-ttl: 86400
-    serve-expired-reply-ttl: 30
+    serve-expired-ttl: 86400 # Expired TTL Cache
+    serve-expired-reply-ttl: 30 # Expired rply biarkan default 30
 
     # DNS OPTIMIZATION
     edns-buffer-size: 1232
@@ -69,10 +69,6 @@ server:
     hide-identity: yes
     hide-version: yes
 
-    # REVERSE DNS
-    local-zone: "10.10.10.in-addr.arpa." static
-    local-data: "10.10.10.10.in-addr.arpa. IN PTR ns1.nexan.id."
-
     # LOGGING (Matikan log-queries jika trafik sudah tinggi agar disk tidak penuh)
     use-syslog: yes
     log-queries: no
@@ -83,7 +79,7 @@ server:
     module-config: "validator iterator"
     val-permissive-mode: no
 
-# FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep UDP/NAT)
+# FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep ISP)
 forward-zone:
     name: "."
     forward-tls-upstream: yes
