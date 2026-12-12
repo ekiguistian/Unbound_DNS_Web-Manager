@@ -1,14 +1,14 @@
 server:
     # GENERAL
-    verbosity: 1
-    num-threads: 4
+    verbosity: 0
+    num-threads: 4 #Sesuaikan dengan vCPU Server
 
     # NETWORK
     interface: 127.0.0.1
     interface: 10.10.10.10
     port: 53
 
-    # PROTOCOL 
+    # PROTOCOL (Matikan IPv6 karena LXC di balik NAT IPv4)
     do-ip4: yes
     do-ip6: no
     do-udp: yes
@@ -73,20 +73,14 @@ server:
     local-zone: "10.10.10.in-addr.arpa." static
     local-data: "10.10.10.10.in-addr.arpa. IN PTR ns1.nexan.id."
 
-    # ROOT HINTS & TRUST ANCHOR
-    root-hints: "/etc/unbound/unbound-web-root.hints"
-    auto-trust-anchor-file: "/var/lib/unbound/root.key"
-    tls-cert-bundle: "/etc/ssl/certs/ca-certificates.crt"
-
     # LOGGING (Matikan log-queries jika trafik sudah tinggi agar disk tidak penuh)
     use-syslog: yes
-    log-queries: yes
-    log-replies: yes
+    log-queries: no
+    log-replies: no
     log-tag-queryreply: yes
 
     # MODULE CONFIG
     module-config: "validator iterator"
-    # DNSSEC validation remains strict; bogus signed answers are rejected.
     val-permissive-mode: no
 
 # FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep UDP/NAT)
@@ -97,8 +91,6 @@ forward-zone:
     forward-addr: 8.8.8.8@853#dns.google
     forward-addr: 1.0.0.1@853#cloudflare-dns.com
     forward-addr: 8.8.4.4@853#dns.google
-    forward-addr: 208.67.222.222@853#dns.opendns.com
-    forward-addr: 208.67.220.220@853#dns.opendns.com
 
 # REMOTE CONTROL
 remote-control:
