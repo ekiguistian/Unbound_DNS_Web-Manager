@@ -121,15 +121,27 @@ php8.4 -r 'exit(PHP_VERSION_ID >= 80400 && extension_loaded("pdo_mysql") && exte
 
 step 'Setting Asia/Jakarta system time and enabling NTP'
 timedatectl set-timezone Asia/Jakarta
-if ! systemctl is-active --quiet chrony && ! systemctl is-active --quiet systemd-timesyncd; then
+if systemctl is-active --quiet chrony; then
+    ntp_service=chrony
+elif systemctl is-active --quiet systemd-timesyncd; then
+    ntp_service=systemd-timesyncd
+elif dpkg-query -W -f='${Status}' chrony 2>/dev/null | grep -q 'install ok installed'; then
+    systemctl enable --now chrony
+    ntp_service=chrony
+else
     if ! dpkg-query -W -f='${Status}' systemd-timesyncd 2>/dev/null | grep -q 'install ok installed'; then
         "${apt[@]}" install -y systemd-timesyncd
     fi
     systemctl enable --now systemd-timesyncd
+    ntp_service=systemd-timesyncd
 fi
-timedatectl set-ntp true
+systemctl enable "$ntp_service"
+if [[ $ntp_service = systemd-timesyncd ]]; then
+    timedatectl set-ntp true
+fi
 [[ $(timedatectl show -p Timezone --value) = Asia/Jakarta ]] || die 'Timezone sistem gagal diatur ke Asia/Jakarta.'
-[[ $(timedatectl show -p NTP --value) = yes ]] || die 'Sinkronisasi NTP belum aktif. Periksa systemd-timesyncd atau chrony.'
+systemctl is-active --quiet "$ntp_service" || die "Layanan NTP $ntp_service belum aktif. Periksa journalctl -u $ntp_service -n 50."
+cli_success "Timezone Asia/Jakarta aktif; layanan NTP $ntp_service aktif. Sinkronisasi jam dapat memerlukan waktu."
 
 host=${WEB_HOST:-}
 if [[ -z $host && -s $conf/web-host ]]; then

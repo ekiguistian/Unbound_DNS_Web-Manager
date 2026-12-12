@@ -24,7 +24,7 @@ Aturan pengembangan dan spesifikasi produk: [AGENTS.md](AGENTS.md).
 
 ### Perilaku waktu dan DNSSEC
 
-Installer mengatur timezone sistem ke **Asia/Jakarta (WIB, UTC+7)** dan mengaktifkan sinkronisasi NTP. Pada pemasangan panel pertama, installer menyiapkan trust anchor dan mengaktifkan validasi DNSSEC ketat di Unbound. Pembaruan panel mempertahankan pilihan konfigurasi DNSSEC yang sudah ada.
+Installer mengatur timezone sistem ke **Asia/Jakarta (WIB, UTC+7)** dan mengaktifkan layanan NTP yang tersedia (`chrony` atau `systemd-timesyncd`). Sinkronisasi jam dapat memerlukan waktu setelah layanan aktif. Pada pemasangan panel pertama, installer menyiapkan trust anchor dan mengaktifkan validasi DNSSEC ketat di Unbound. Pembaruan panel mempertahankan pilihan konfigurasi DNSSEC yang sudah ada.
 
 ### Siapkan Unbound (opsional sebelum instalasi panel)
 

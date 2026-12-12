@@ -58,4 +58,4 @@ sudo systemctl status unbound --no-pager
 sudo journalctl -u unbound -n 100 --no-pager
 ```
 
-Pada pemasangan panel baru, `install.sh` memasang `unbound` dan `unbound-anchor`, mengatur timezone host ke Asia/Jakarta, mengaktifkan NTP, menyiapkan trust anchor, dan mengaktifkan validasi DNSSEC ketat. Pembaruan panel tidak memaksa ulang pengaturan DNSSEC. Installer tidak menggantikan config Unbound host yang sudah ada. Gunakan contoh repo sebagai acuan, sesuaikan alamat server dan ACL, lalu validasi sebelum mengaktifkan.
+Pada pemasangan panel baru, `install.sh` memasang `unbound` dan `unbound-anchor`, mengatur timezone host ke Asia/Jakarta, mengaktifkan `chrony` atau `systemd-timesyncd`, menyiapkan trust anchor, dan mengaktifkan validasi DNSSEC ketat. Installer memastikan daemon NTP aktif, tetapi tidak mensyaratkan status sinkron segera setelah aktivasi. Pembaruan panel tidak memaksa ulang pengaturan DNSSEC. Installer tidak menggantikan config Unbound host yang sudah ada. Gunakan contoh repo sebagai acuan, sesuaikan alamat server dan ACL, lalu validasi sebelum mengaktifkan.

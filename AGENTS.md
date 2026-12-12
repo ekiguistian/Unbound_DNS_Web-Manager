@@ -98,7 +98,7 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 
 ## Time and system services
 
-- The host timezone and application timezone are `Asia/Jakarta` (WIB, UTC+7). Install and enable NTP synchronization. Display dates in the same timezone regardless of browser locale.
+- The host timezone and application timezone are `Asia/Jakarta` (WIB, UTC+7). Enable an available NTP daemon (`chrony` or `systemd-timesyncd`) and verify that its service is active. Do not require the clock to report synchronized immediately after enabling it. Display dates in the same timezone regardless of browser locale.
 - Do not claim NTP is synchronized or a service is healthy based solely on a hard-coded UI label; report actual status where the page presents live health.
 
 ## DNS and configuration safety
