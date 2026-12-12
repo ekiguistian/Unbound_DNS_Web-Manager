@@ -27,7 +27,7 @@ if ($dsn) {
     foreach ($tables[0] as $sql) $db->exec(str_replace('CREATE TABLE', 'CREATE TEMPORARY TABLE', $sql));
 } else {
     $db = new SqliteAccountTest('sqlite::memory:');
-    $db->exec('CREATE TABLE panel_account (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, recovery_email TEXT, session_version TEXT)');
+    $db->exec('CREATE TABLE panel_account (id INTEGER PRIMARY KEY, username TEXT, password_hash TEXT, must_change_password INTEGER, recovery_email TEXT, session_version TEXT)');
     $db->exec('CREATE TABLE panel_smtp (id INTEGER PRIMARY KEY, enabled INTEGER, encryption TEXT, host TEXT, port INTEGER, username TEXT, sender TEXT, encrypted_password BLOB)');
     $db->exec('CREATE TABLE panel_recovery (id INTEGER PRIMARY KEY, challenge TEXT, otp_hash TEXT, issued_at INTEGER, attempts INTEGER)');
 }
@@ -43,21 +43,30 @@ foreach ([$newPassword, $resetPassword, 'é🙂é🙂'] as $validPassword) {
 }
 check(panel_password_error($resetPassword, 'B!2y') !== null, 'Confirmation must match.');
 
-seed_panel_account($db, 'legacy-user', $legacyPassword, '');
+seed_panel_account($db, 'admin', $legacyPassword, '');
 $original = panel_account($db);
-check(password_verify($legacyPassword, $original['password_hash']) && $original['recovery_email'] === null, 'Legacy password still works outside the new range.');
+check(password_verify($legacyPassword, $original['password_hash']) && $original['recovery_email'] === null
+    && (int)$original['must_change_password'] === 1, 'Initial admin password is accepted and requires rotation.');
 seed_panel_account($db, '', '', '');
 check(panel_account($db) === $original, 'Update skips existing account with no bootstrap credentials.');
 
-$profile = ['username' => 'operator', 'current_password' => $legacyPassword, 'recovery_email' => 'Recovery@example.net'];
-$newVersion = change_panel_account($db, $profile);
-check(panel_account($db)['username'] === 'operator' && $newVersion !== $original['session_version'], 'Profile changes invalidate other sessions.');
-check(password_verify($legacyPassword, panel_account($db)['password_hash']), 'Profile changes preserve existing password when left empty.');
+$profile = ['username' => 'admin', 'recovery_email' => 'Recovery@example.net'];
 try {
-    change_panel_account($db, array_replace($profile, ['current_password' => 'wrong', 'username' => 'replacement']));
-    throw new RuntimeException('Incorrect password was accepted.');
+    change_panel_account($db, $profile);
+    throw new RuntimeException('Forced password rotation was skipped.');
 } catch (DomainException) {
-    check(panel_account($db)['username'] === 'operator', 'Incorrect password cannot change the account.');
+    check((int)panel_account($db)['must_change_password'] === 1, 'First login cannot skip password rotation.');
+}
+$profile += ['new_password' => $newPassword, 'confirm_password' => $newPassword];
+$newVersion = change_panel_account($db, $profile);
+check(panel_account($db)['username'] === 'admin' && $newVersion !== $original['session_version'], 'Profile changes invalidate other sessions and keep the fixed username.');
+check(password_verify($newPassword, panel_account($db)['password_hash']) && (int)panel_account($db)['must_change_password'] === 0,
+    'First password rotation succeeds without asking for the old password.');
+try {
+    change_panel_account($db, array_replace($profile, ['username' => 'replacement']));
+    throw new RuntimeException('Administrator username was changed.');
+} catch (DomainException) {
+    check(panel_account($db)['username'] === 'admin', 'Administrator username remains locked.');
 }
 foreach ([
     ['new_password' => 'abc', 'confirm_password' => 'abc'],
@@ -65,16 +74,17 @@ foreach ([
     ['confirm_password' => 'abcd'],
 ] as $invalidChange) {
     try {
-        change_panel_account($db, $profile + $invalidChange);
+        change_panel_account($db, array_replace($profile, $invalidChange));
         throw new RuntimeException('Invalid password change was accepted.');
     } catch (DomainException) {
-        check(password_verify($legacyPassword, panel_account($db)['password_hash']), 'Invalid input preserves the existing password.');
+        check(password_verify($newPassword, panel_account($db)['password_hash']), 'Invalid input preserves the existing password.');
     }
 }
-$newVersion = change_panel_account($db, $profile + ['new_password' => $newPassword, 'confirm_password' => $newPassword]);
-check(password_verify($newPassword, panel_account($db)['password_hash']), 'The 12-character password saves from the account form.');
+$changedPassword = 'C123456789!Z';
+$newVersion = change_panel_account($db, array_replace($profile, ['new_password' => $changedPassword, 'confirm_password' => $changedPassword]));
+check(password_verify($changedPassword, panel_account($db)['password_hash']), 'A logged-in administrator changes password without the old password.');
 
-$smtp = ['host' => 'relay.example.net', 'port' => '25', 'encryption' => 'none', 'sender' => 'sender@example.net', 'current_password' => $newPassword];
+$smtp = ['host' => 'relay.example.net', 'port' => '25', 'encryption' => 'none', 'sender' => 'sender@example.net', 'current_password' => $changedPassword];
 $key = random_bytes(32);
 save_panel_smtp($db, $smtp);
 check(issue_panel_otp($db, $profile['recovery_email'], $key, 1000) === null, 'Disabled SMTP will not issue an OTP.');
@@ -108,7 +118,8 @@ try {
 }
 $db->exec('DELETE FROM panel_account WHERE id=1');
 seed_panel_account($db, 'admin', 'Initial!', 'initial@example.net');
-check(panel_account($db)['recovery_email'] === 'initial@example.net', 'Fresh installation seeds its recovery email.');
+check(panel_account($db)['recovery_email'] === 'initial@example.net' && (int)panel_account($db)['must_change_password'] === 1,
+    'Fresh installation seeds the fixed admin and marks its password for rotation.');
 echo 'PASS: account migration, password changes, email matching, SMTP toggle, OTP throttling, expiry and single use (' . $db->getAttribute(PDO::ATTR_DRIVER_NAME) . ")\n";
 
 // System ini di buat dan hasil ide oleh Eki Guistian, Anda boleh memakai dan memdifikasi dengan syarat tetap membuka code ke public dan mencatumkan sumber dari Eki guistian. sesuai aturan opensource

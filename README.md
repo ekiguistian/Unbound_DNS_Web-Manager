@@ -10,24 +10,32 @@ Panel untuk monitor dan kontrol Unbound di Ubuntu Server 22.04 LTS. Login diperl
 
 [Instalasi](#instalasi-awal) · [Pembaruan](#pembaruan) · [Fitur](#fitur) · [Blocklist dan Whitelist](#blocklist-dan-whitelist) · [Screenshot](#screenshot) · [Dukungan](#dukungan)
 
+Dokumentasi proyek: [Arsitektur dan batas fitur](docs/architecture.md), [operasi Unbound](docs/unbound-operations.md), dan [metrik Zabbix](docs/zabbix.md).
+Aturan pengembangan dan spesifikasi produk: [AGENTS.md](AGENTS.md).
+
 ## Instalasi awal
 
 ### Dependensi
 
 - **Server.** Ubuntu 22.04 LTS dengan systemd, akses `sudo`, Unbound, serta koneksi ke APT dan GitHub.
 - **Dipasang oleh installer.** Nginx, MySQL 8, PHP 8.4 CLI/FPM dengan PDO MySQL, OpenSSL, dan Argon2id, serta Git, Python 3, curl, rsync, cron, iproute2, dan dnsperf. Installer menambahkan PPA Ondřej jika PHP 8.4 belum tersedia.
-- **Opsional.** `unbound-anchor` untuk DNSSEC, UFW untuk Firewall, dan Zabbix Agent atau Agent 2 untuk ekspor metrik.
+- **Dipasang oleh installer.** Unbound dan `unbound-anchor` (jika belum ada) bersama dependensi panel.
+- **Opsional.** UFW untuk Firewall, dan Zabbix Agent atau Agent 2 untuk ekspor metrik.
 
-### Siapkan Unbound
+### Perilaku waktu dan DNSSEC
+
+Installer mengatur timezone sistem ke **Asia/Jakarta (WIB, UTC+7)** dan mengaktifkan sinkronisasi NTP. Pada pemasangan panel pertama, installer menyiapkan trust anchor dan mengaktifkan validasi DNSSEC ketat di Unbound. Pembaruan panel mempertahankan pilihan konfigurasi DNSSEC yang sudah ada.
+
+### Siapkan Unbound (opsional sebelum instalasi panel)
 
 ```bash
 sudo apt update &&
-sudo apt install -y git unbound &&
+sudo apt install -y git unbound unbound-anchor &&
 sudo systemctl enable --now unbound &&
 sudo unbound-checkconf /etc/unbound/unbound.conf
 ```
 
-Gunakan [unbound.conf.example](unbound.conf.example) sebagai acuan. Sesuaikan IP, ACL, dan ukuran cache dengan server. Periksa file root hints, trust anchor, dan sertifikat kontrol yang dirujuk contoh sebelum menggunakannya. Aktifkan `remote-control` lokal agar panel bisa membaca statistik DNS.
+Lewati langkah ini bila ingin installer memasang Unbound. Gunakan [unbound.conf.example](unbound.conf.example) sebagai acuan dan sesuaikan IP, ACL, serta ukuran cache. Contoh memakai upstream DoT Google, Cloudflare, dan OpenDNS pada TCP 853. DNSSEC menggunakan validator ketat dan trust anchor `/var/lib/unbound/root.key`. Installer tidak menimpa konfigurasi host yang sudah ada. Periksa file root hints dan sertifikat kontrol yang dirujuk contoh; aktifkan `remote-control` lokal agar panel dapat membaca statistik DNS.
 
 ### Pasang panel web
 
@@ -69,26 +77,30 @@ git pull --ff-only origin main &&
 sudo bash ./update.sh
 ```
 
-Pembaruan berjalan tanpa meminta email. Setelah migrasi pertama, masuk lagi dengan username dan password lama, lalu isi email pemulihan dari menu **Akun** jika belum ada.
+Pembaruan membuat cadangan aplikasi, konfigurasi sistem, dan database sebelum migrasi. Jika pembaruan gagal, installer mencoba rollback dan menyimpan cadangan di `/var/backups/unbound-web/updates/`. Pembaruan berjalan tanpa meminta email. Bila migrasi meminta rotasi password, login dengan akun admin yang ada lalu tetapkan password baru dari menu **Akun**.
 
 ## Fitur
 
 | Menu | Fungsi |
 |---|---|
-| **Monitor** | QPS, cache, latensi, CPU, RAM, disk, dan RX/TX. Dashboard diperbarui per detik dengan riwayat 10 menit. |
-| **Unbound** | Cek, simpan, reload, start/stop, root hints, DNSSEC, dan sertifikat TLS remote-control. Perubahan konfigurasi yang berhasil disimpan ke file dan database. |
+| **Monitor** | Sampel live diperbarui setiap detik dan grafik live dibatasi ke 30 detik terakhir. Tren mencakup QPS, cache, latensi, CPU, RAM, disk, trafik interface, total kueri/jawaban, dan load average. Rasio serta komposisi ditampilkan sebagai pie; CPU dan RAM memakai progress bar animasi. Grafik trafik interface memakai multi-axis RX/TX. |
+| **Unbound** | Cek, simpan, reload, start/stop, root hints, DNSSEC, dan sertifikat TLS remote-control. Instalasi baru mengaktifkan DNSSEC ketat. Perubahan konfigurasi yang berhasil disimpan ke file dan database. |
 | **Interface & Reverse DNS** | Baca interface, zona reverse, dan record PTR yang ditulis di bagian `server:` pada `/etc/unbound/unbound.conf`. Loopback hanya bisa dibaca. IP lain bisa diedit per interface. Perubahan IP me-restart Unbound, sementara perubahan zona dan PTR memakai reload saat layanan aktif. Data tersimpan ke database. |
 | **Log langsung** | Baca 40 entri journal terakhir dan ikuti log baru. Pencatatan kueri dan jawaban diatur terpisah. Gunakan **Hentikan log** untuk menutup sesi. |
 | **Jadwal / Uji DNS** | Lihat status pemantauan dan jadwal filter. Jalankan satu tes dnsperf dalam satu waktu ke IPv4 privat atau loopback, maksimal 16 klien, 4 thread, dan 1.000 QPS. |
 | **Zabbix Agent** | Edit konfigurasi agen atau aktifkan item `unbound.web.metrics` untuk total query, total reply, QPS, dan metrik Linux. Lihat [panduan item dan grafik Zabbix](docs/zabbix.md). |
-| **Firewall** | Kelola rule, status, dan reload UFW. |
-| **Akun** | Ubah nama pengguna, password, dan email pemulihan. Atur SMTP, tes pengiriman, dan gunakan OTP untuk pemulihan password. |
+| **Firewall** | Kelola rule, status, dan reload UFW. Saat UFW diaktifkan dari panel, baseline mengizinkan SSH pada port listener aktif, TCP 443/853, TCP/UDP 53, NTP keluar UDP 123, serta ICMP masuk/keluar; kebijakan default menolak trafik masuk, keluar, dan routed lainnya. Tambahkan rule manual untuk layanan lain sebelum mengaktifkannya. |
+| **Akun** | Username dikunci ke `admin`. Login pertama dan migrasi akun lama meminta rotasi password; penggantian password dari sesi aktif tidak meminta password lama. Atur email dan SMTP pemulihan serta gunakan OTP untuk pemulihan password. |
+
+Menu **Last 30 Days** menyajikan riwayat CPU, memori, total query, total reply, dan rata-rata QPS. Database menyimpan sampel riwayat tiap 30 detik selama 30 hari; grafik menyajikan agregasi per 15 menit untuk menjaga respons tetap ringan. Bahasa default UI adalah English; gunakan pemilih bahasa di header untuk beralih ke Bahasa Indonesia.
 
 Tema **Sistem** mengikuti OS. Pilih **Terang** atau **Gelap** untuk menyimpan pilihan di browser.
 
+UI memakai pola layout sidebar dan header TailAdmin, Tailwind CSS yang dibundel lokal, vanilla JavaScript, Font Awesome Free lokal, dan Chart.js lokal. Panel tidak mengambil stylesheet ikon dari CDN. Tampilan tersedia dalam tema terang, gelap, dan sistem serta menyesuaikan layar ponsel.
+
 ### Akun dan pemulihan
 
-Password baru harus 4–12 karakter. Di menu **Akun**, simpan email pemulihan dan pengaturan SMTP. Gunakan **STARTTLS** atau **SSL/TLS** untuk SMTP dengan autentikasi. Mode **None** mendukung relay tanpa autentikasi. Klik **Tes SMTP** untuk mengirim pesan tes ke email pemulihan.
+Password baru harus 4–12 karakter. Username selalu `admin` dan tidak dapat diubah. Akun bawaan dan akun yang dimigrasikan mewajibkan password baru sebelum membuka fitur panel; setelah login, perubahan password tidak membutuhkan password lama. Di menu **Akun**, simpan email pemulihan dan pengaturan SMTP. Gunakan **STARTTLS** atau **SSL/TLS** untuk SMTP dengan autentikasi. Mode **None** mendukung relay tanpa autentikasi. Klik **Tes SMTP** untuk mengirim pesan tes ke email pemulihan.
 
 Dari halaman masuk, pilih **Lupa password** dan masukkan email pemulihan. Masukkan kode OTP dari email pada browser yang sama dalam 10 menit.
 

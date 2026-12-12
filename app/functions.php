@@ -53,6 +53,18 @@ function admin_logged_in(): bool
 function require_admin(bool $json = false): void
 {
     if (admin_logged_in()) {
+        if (account_must_change_password()) {
+            $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+            $allowed = in_array($path, ['/settings/account', '/logout'], true);
+            if (!$allowed) {
+                if ($json) {
+                    json_response(['ok' => false, 'must_change_password' => true,
+                        'message' => 'Ganti password administrator sebelum memakai fitur panel.'], 428);
+                }
+                header('Location: /settings/account?force=1', true, 303);
+                exit;
+            }
+        }
         return;
     }
     if ($json) {

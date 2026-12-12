@@ -177,6 +177,28 @@ try {
         round($recursionMs, 4), $system['cpu_percent'] ?? 0, $system['load_1m'], $system['load_5m'], $system['load_15m'],
         $system['memory_used_mb'], $system['memory_total_mb'], $system['disk_used_gb'], $system['disk_total_gb'], $system['uptime_seconds'], json_encode($sample, JSON_THROW_ON_ERROR),
     ]);
+    // Keep only the requested long-term fields, one row per 30-second slot.
+    $historySlot = intdiv((int)$sample['collected_at'], 30) * 30;
+    $lastHistory = $pdo->query('SELECT UNIX_TIMESTAMP(recorded_at) AS epoch,total_queries
+        FROM monitoring_history ORDER BY recorded_at DESC LIMIT 1')->fetch();
+    if (!$lastHistory || (int)$lastHistory['epoch'] < $historySlot) {
+        $elapsedHistory = $lastHistory ? (float)$sample['collected_at'] - (int)$lastHistory['epoch'] : 0;
+        $historyQps = $sample['dns'] && $lastHistory && $lastHistory['total_queries'] !== null
+            && $queries >= (int)$lastHistory['total_queries'] && $elapsedHistory > 0
+            ? ($queries - (int)$lastHistory['total_queries']) / $elapsedHistory
+            : ($sample['dns'] ? $sample['qps'] : null);
+        $history = $pdo->prepare('INSERT IGNORE INTO monitoring_history
+            (recorded_at,cpu_percent,memory_used_mb,total_replies,total_queries,avg_qps)
+            VALUES (FROM_UNIXTIME(?),?,?,?,?,?)');
+        $history->execute([
+            $historySlot,
+            $sample['system']['cpu_percent'],
+            $sample['system']['memory_used_mb'],
+            $sample['dns'] ? $replies : null,
+            $sample['dns'] ? $queries : null,
+            $historyQps,
+        ]);
+    }
     exportZabbixSample([
         'sample_time' => (int)$sample['collected_at'],
         'unbound_up' => $services['unbound'] === 'active' ? 1 : 0,
@@ -187,11 +209,11 @@ try {
         'cache_hit_percent' => $sample['dns'] ? round($cacheRatio, 4) : null,
         'recursion_avg_ms' => $sample['dns'] ? round($recursionMs, 4) : null,
     ] + $sample['system']);
-    // Keep recent seconds, then one sample per minute, so 1 Hz does not grow the
-    // database to millions of rows. Maintenance runs once a minute, not per sample.
+    // Retain live metrics and the selected long-term history for 30 days.
     $maintenance = '/var/lib/unbound-web/metrics-maintenance';
     if (!is_file($maintenance) || time() - (int)filemtime($maintenance) >= 60) {
         $pdo->exec('DELETE FROM metrics WHERE recorded_at < NOW() - INTERVAL 30 DAY LIMIT 5000');
+        $pdo->exec('DELETE FROM monitoring_history WHERE recorded_at < NOW() - INTERVAL 30 DAY LIMIT 5000');
         $pdo->exec('DELETE old FROM metrics old INNER JOIN (
             SELECT MAX(id) AS keep_id, FLOOR(UNIX_TIMESTAMP(recorded_at)/60) AS minute
             FROM metrics WHERE recorded_at < NOW() - INTERVAL 10 MINUTE GROUP BY minute

@@ -41,12 +41,12 @@ function seed_panel_account(PDO $pdo, string $username, string $password, string
     if ($pdo->query('SELECT id FROM panel_account WHERE id=1')->fetchColumn() !== false) {
         return;
     }
-    if ($username === '' || strlen($username) > 255 || $password === '' || str_starts_with($password, 'replace_with_')
+    if ($username !== 'admin' || $password === '' || str_starts_with($password, 'replace_with_')
         || ($email !== '' && !valid_recovery_email($email))) {
         throw new DomainException('Data akun awal tidak valid. Periksa konfigurasi instalasi.');
     }
-    $pdo->prepare('INSERT INTO panel_account (id, username, password_hash, recovery_email, session_version) VALUES (1, ?, ?, ?, ?)')
-        ->execute([$username, panel_password_hash($password), $email === '' ? null : $email, bin2hex(random_bytes(32))]);
+    $pdo->prepare('INSERT INTO panel_account (id, username, password_hash, must_change_password, recovery_email, session_version) VALUES (1, ?, ?, 1, ?, ?)')
+        ->execute(['admin', panel_password_hash($password), $email === '' ? null : $email, bin2hex(random_bytes(32))]);
 }
 
 function panel_account(PDO $pdo, bool $lock = false): array
@@ -56,6 +56,15 @@ function panel_account(PDO $pdo, bool $lock = false): array
         throw new RuntimeException('Akun panel belum disiapkan oleh installer.');
     }
     return $account;
+}
+
+function account_must_change_password(): bool
+{
+    try {
+        return (bool)panel_account(db())['must_change_password'];
+    } catch (Throwable $error) {
+        return false;
+    }
 }
 
 function with_panel_account(PDO $pdo, callable $operation): mixed
@@ -96,13 +105,16 @@ function change_panel_account(PDO $pdo, array $form): string
         }
     }
     return with_panel_account($pdo, function (array $account) use ($pdo, $form, $username, $email, $password): string {
-        require_current_password($account, form_string($form, 'current_password'));
-        if ($username !== $account['username'] && !preg_match('/^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,63}$/D', $username)) {
-            throw new DomainException('Nama pengguna harus 1–64 karakter. Gunakan huruf, angka, atau tanda . _ @ -.');
+        if ($username !== 'admin' || $account['username'] !== 'admin') {
+            throw new DomainException('Nama pengguna administrator dikunci ke admin.');
+        }
+        if (!empty($account['must_change_password']) && $password === '') {
+            throw new DomainException('Buat password baru sebelum menggunakan panel.');
         }
         $version = bin2hex(random_bytes(32));
-        $pdo->prepare('UPDATE panel_account SET username=?, password_hash=?, recovery_email=?, session_version=? WHERE id=1')
-            ->execute([$username, $password === '' ? $account['password_hash'] : panel_password_hash($password), $email ?: null, $version]);
+        $pdo->prepare('UPDATE panel_account SET password_hash=?, must_change_password=?, recovery_email=?, session_version=? WHERE id=1')
+            ->execute([$password === '' ? $account['password_hash'] : panel_password_hash($password),
+                $password === '' ? (int)$account['must_change_password'] : 0, $email ?: null, $version]);
         $pdo->exec('DELETE FROM panel_recovery WHERE id=1');
         return $version;
     });
@@ -163,7 +175,7 @@ function redeem_panel_otp(PDO $pdo, string $challenge, string $otp, string $pass
             $pdo->exec('UPDATE panel_recovery SET attempts=attempts+1 WHERE id=1');
             return false;
         }
-        $pdo->prepare('UPDATE panel_account SET password_hash=?, session_version=? WHERE id=1')
+        $pdo->prepare('UPDATE panel_account SET password_hash=?, must_change_password=0, session_version=? WHERE id=1')
             ->execute([panel_password_hash($password), bin2hex(random_bytes(32))]);
         $pdo->exec('DELETE FROM panel_recovery WHERE id=1');
         return true;

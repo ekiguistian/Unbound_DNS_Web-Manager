@@ -5,11 +5,15 @@ require_once __DIR__ . '/../../app/smtp.php';
 require_admin();
 
 $error = '';
+$mustChangePassword = account_must_change_password();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = form_string($_POST, 'action');
     try {
         if (!hash_equals(csrf_token(), form_string($_POST, 'csrf_token'))) {
             throw new DomainException('Sesi formulir berakhir. Muat ulang halaman.');
+        }
+        if ($mustChangePassword && $action !== 'account') {
+            throw new DomainException('Ganti password administrator terlebih dahulu.');
         }
         switch ($action) {
             case 'account':
@@ -45,30 +49,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 $account = panel_account(db());
+$mustChangePassword = !empty($account['must_change_password']);
 $smtp = panel_smtp_settings(db());
 $message = $_SESSION['account_notice'] ?? '';
 unset($_SESSION['account_notice']);
 page_start('Akun panel', true);
 if ($message !== '') notice($message);
 if ($error !== '') notice($error, 'error');
+if ($mustChangePassword) notice('Sebelum menggunakan panel, buat password baru untuk akun admin. Password saat ini tidak diperlukan.', 'info');
 ?>
 <div class="grid gap-4 sm:grid-cols-2">
   <form method="post" class="panel p-5 space-y-4">
-    <h2 class="font-semibold">Profil dan password</h2>
+    <h2 class="font-semibold"><?=$mustChangePassword ? 'Ganti password administrator' : 'Profil administrator'?></h2>
     <input type="hidden" name="csrf_token" value="<?=e(csrf_token())?>">
     <input type="hidden" name="action" value="account">
-    <label class="block">Nama pengguna
-      <input class="form-input" name="username" value="<?=e($account['username'])?>" autocomplete="username" maxlength="255" required>
-    </label>
+    <input type="hidden" name="username" value="admin">
+    <p class="text-sm">Nama pengguna administrator: <strong>admin</strong> (tetap)</p>
+    <?php if (!$mustChangePassword): ?>
     <label class="block">Email pemulihan
       <input class="form-input" name="recovery_email" value="<?=e($account['recovery_email'])?>" type="email" autocomplete="email" maxlength="254">
     </label>
-    <?php panel_password_fields(false); ?>
-    <label class="block">Password panel saat ini
-      <input class="form-input" name="current_password" type="password" autocomplete="current-password" required>
-    </label>
-    <button class="btn-primary" type="submit">Simpan akun</button>
+    <?php else: ?><input type="hidden" name="recovery_email" value="<?=e((string)($account['recovery_email'] ?? ''))?>"><?php endif; ?>
+    <?php panel_password_fields($mustChangePassword); ?>
+    <button class="btn-primary" type="submit"><?=$mustChangePassword ? 'Simpan password baru' : 'Simpan perubahan'?></button>
   </form>
+  <?php if (!$mustChangePassword): ?>
   <section class="panel p-5 space-y-4">
     <h2 class="font-semibold">SMTP pemulihan</h2>
     <form method="post" class="space-y-4">
@@ -107,6 +112,7 @@ if ($error !== '') notice($error, 'error');
       <p class="text-sm">Email tes dikirim ke alamat pemulihan memakai pengaturan yang tersimpan.</p>
     </form>
   </section>
+  <?php endif; ?>
 </div>
 <?php page_end(); ?>
 

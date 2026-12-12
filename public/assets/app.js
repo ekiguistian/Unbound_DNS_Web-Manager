@@ -1,6 +1,167 @@
 (() => {
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
+  const sidebar = document.querySelector('[data-sidebar-toggle]');
+  const closeSidebar = () => {
+    document.body.classList.remove('sidebar-open');
+    sidebar?.setAttribute('aria-expanded', 'false');
+  };
+  sidebar?.addEventListener('click', () => {
+    const opened = document.body.classList.toggle('sidebar-open');
+    sidebar.setAttribute('aria-expanded', String(opened));
+  });
+  document.querySelector('[data-sidebar-close]')?.addEventListener('click', closeSidebar);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSidebar(); });
+  const localClock = document.querySelector('[data-local-clock]');
+  if (localClock) {
+    let clockFormat = new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB', {
+      timeZone:'Asia/Jakarta', day:'2-digit', month:'short', year:'numeric',
+      hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+    });
+    const updateClock = () => {
+      const now = new Date();
+      localClock.dateTime = now.toISOString();
+      localClock.textContent = clockFormat.format(now);
+    };
+    updateClock();
+    window.setInterval(updateClock, 1000);
+    document.addEventListener('languagechange',()=>{
+      clockFormat=new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
+        timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+      });
+      updateClock();
+    });
+  }
+
+  const generator = document.querySelector('[data-unbound-config-generator]');
+  if (generator) {
+    const form = generator.querySelector('[data-config-form]');
+    const output = generator.querySelector('[data-config-output]');
+    const summary = generator.querySelector('#config-resource-summary');
+    const error = generator.querySelector('[data-config-error]');
+    const download = generator.querySelector('[data-config-download]');
+    const ipv4 = value => {
+      const octets = value.split('.');
+      return octets.length === 4 && octets.every(part => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+    };
+    const ipv6 = value => {
+      if (!value.includes(':') || value.includes('%')) return false;
+      try { return new URL('http://[' + value + ']/').hostname.startsWith('['); }
+      catch (_) { return false; }
+    };
+    const validIp = value => ipv4(value) || ipv6(value);
+    const formatMiB = value => value >= 1024 ? (value / 1024).toFixed(value >= 10240 ? 0 : 1) + ' GiB' : value + ' MiB';
+    const formatGiB = value => (value / (1024 ** 3)).toFixed(2).replace(/\.00$/, '') + ' GiB';
+    const normalizeCidr = raw => {
+      const [address, ...suffix] = raw.split('/');
+      if (suffix.length > 1 || !validIp(address)) return null;
+      const bits = address.includes(':') ? 128 : 32;
+      const prefix = suffix.length ? Number(suffix[0]) : bits;
+      if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits || prefix === 0) return null;
+      return address.includes(':') ? address.toLowerCase() + '/' + prefix : address + '/' + prefix;
+    };
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      error.textContent = '';
+      const data = new FormData(form);
+      const serverIp = String(data.get('server_ip') || '').trim();
+      const aclItems = String(data.get('acl') || '').split(/[\s,;]+/).filter(Boolean);
+      const cpu = Number(data.get('cpu'));
+      const ram = Number(data.get('ram'));
+      const disk = Number(data.get('disk'));
+      const users = Number(data.get('users'));
+      if (!validIp(serverIp)) { error.textContent = 'IP Server harus berupa satu alamat IPv4 atau IPv6 yang valid.'; return; }
+      const acl = [...new Set(aclItems.map(normalizeCidr))];
+      if (!aclItems.length || acl.length !== aclItems.length || acl.some(value => !value)) {
+        error.textContent = 'IP ACL harus berisi CIDR IPv4/IPv6 yang valid. Prefix /0 tidak diperbolehkan; ACL tersebut akan membuka resolver untuk semua alamat.';
+        return;
+      }
+      if (!Number.isInteger(cpu) || cpu < 1 || cpu > 512 || !Number.isFinite(ram) || ram < 0.5 || ram > 1048576
+          || !Number.isInteger(disk) || disk < 1 || disk > 1048576 || !Number.isInteger(users) || users < 10000 || users > 1000000000) {
+        error.textContent = 'Periksa rentang input: CPU 1–512, RAM minimal 0,5 GiB, disk minimal 1 GB, dan target user minimal 10.000.';
+        return;
+      }
+
+      // NLnet Labs estimates actual cache memory at roughly 2–2.5x configured cache sizes.
+      // Reserve about 60% RAM for Unbound overhead, the OS, and other processes.
+      const totalCacheMiB = Math.floor((ram * 1024 * 0.16) / cpu);
+      const msgMiB = Math.floor(totalCacheMiB / 3);
+      const rrsetMiB = totalCacheMiB - msgMiB;
+      if (msgMiB < 1 || rrsetMiB < 2) {
+        error.textContent = 'RAM terlalu kecil untuk jumlah core ini dengan batas memori aman. Kurangi jumlah core atau tambahkan RAM.';
+        return;
+      }
+      const desiredPerThread = Math.max(128, Math.ceil(users * 0.05 / cpu));
+      const queriesPerThread = Math.min(480, desiredPerThread);
+      const outgoingRange = Math.max(2 * queriesPerThread, Math.max(200, Math.min(950, Math.floor(1024 / cpu) - 62)));
+      const estimatedCacheMemory = 2.5 * (msgMiB + rrsetMiB) * cpu;
+      const activeUsersEstimate = Math.ceil(users * 0.05);
+      const sizingComment = [
+        `# Hasil simulasi spesifikasi: ${cpu} CPU, ${ram} GiB RAM, ${disk} GB disk, target ${users} user.`,
+        '# Target user bukan batas koneksi; kapasitas query dihitung dengan asumsi 5% user aktif bersamaan.',
+        `# Kapasitas query simultan yang dikonfigurasi: sekitar ${queriesPerThread * cpu} (${queriesPerThread} per thread).`,
+        '# Cache di bawah bersifat per thread; estimasi jejak cache memakai overhead 2,5x.',
+        '# Tidak mengatur disk/log agar konfigurasi tetap dasar dan tidak menambah penulisan disk.',
+        '',
+        'server:',
+        `    interface: "${serverIp}"`,
+        '    port: 53',
+        '    do-ip4: yes',
+        '    do-ip6: yes',
+        '    do-udp: yes',
+        '    do-tcp: yes',
+        '    access-control: 127.0.0.0/8 allow',
+        '    access-control: ::1/128 allow',
+        ...acl.map(value => `    access-control: ${value} allow`),
+        '    access-control: 0.0.0.0/0 refuse',
+        '    access-control: ::0/0 refuse',
+        `    num-threads: ${cpu}`,
+        `    msg-cache-size: ${msgMiB}m`,
+        `    rrset-cache-size: ${rrsetMiB}m`,
+        `    outgoing-range: ${outgoingRange}`,
+        `    num-queries-per-thread: ${queriesPerThread}`,
+        '    so-reuseport: yes',
+        '    so-rcvbuf: 4m',
+        '    so-sndbuf: 4m',
+        '    prefetch: yes',
+        '    prefetch-key: yes',
+        '    qname-minimisation: yes',
+        '    harden-glue: yes',
+        '    harden-dnssec-stripped: yes',
+        '    hide-identity: yes',
+        '    hide-version: yes',
+        '    cache-max-ttl: 86400',
+        '    cache-min-ttl: 0',
+        '    serve-expired: yes',
+        '    serve-expired-ttl: 86400',
+        '    auto-trust-anchor-file: "/var/lib/unbound/root.key"',
+        '',
+        ...(data.get('remote_control') === 'yes' ? [
+          'remote-control:',
+          '    control-enable: yes',
+          '    control-interface: 127.0.0.1',
+          '    control-interface: ::1',
+          '    control-use-cert: no',
+          ''
+        ] : [])
+      ];
+      output.value = sizingComment.join('\n');
+      output.dataset.generated = 'true';
+      download.disabled = false;
+      summary.textContent = `Cache message ${formatMiB(msgMiB)} × ${cpu} thread; cache RRset ${formatMiB(rrsetMiB)} × ${cpu} thread. Estimasi jejak cache sekitar ${formatGiB(estimatedCacheMemory)} dari ${ram} GiB RAM (anggaran cache sekitar 40%, sisanya untuk proses dan sistem). Disk ${disk} GB dicatat sebagai spesifikasi saja karena konfigurasi resolver ini tidak memakai cache disk. Asumsi aktif: ${activeUsersEstimate.toLocaleString('id-ID')} dari ${users.toLocaleString('id-ID')} user.`;
+    });
+    download.addEventListener('click', () => {
+      if (!output.value || output.dataset.generated !== 'true') return;
+      const blob = new Blob([output.value], {type: 'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'hasilgenerate.txt';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
   document.querySelectorAll('form[data-api]').forEach((form) => {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -21,6 +182,17 @@
         catch (_) { throw new Error('Panel belum menerima hasil (HTTP ' + response.status + '). Muat ulang halaman dan periksa statusnya sebelum mencoba lagi.'); }
         if (output) {
           output.textContent = result.message || (result.ok ? 'Berhasil.' : 'Permintaan gagal.');
+        }
+        if (result.ok && form.dataset.api === 'encrypted-dns-certificate' && result.files) {
+          const toggleForm = document.querySelector('form[data-api="encrypted-dns-toggle"]');
+          if (toggleForm) {
+            toggleForm.elements.certificate.value = result.files.certificate;
+            toggleForm.elements.key.value = result.files.key;
+          }
+          if (output) {
+            output.style.whiteSpace = 'pre-wrap';
+            output.textContent += '\nFile sertifikat: ' + result.files.certificate + '\nFile private key: ' + result.files.key;
+          }
         }
         if (result.ok && form.dataset.logToggle && result.logging?.option === form.elements.option.value) {
           const enabled = result.logging.enabled === true;
@@ -168,32 +340,40 @@
     });
     requestUpdate('update-status');
   }
-  if (!document.querySelector('[data-dashboard]')) return;
+  const dashboardRoot=document.querySelector('[data-dashboard]');
+  const historyRoot=document.querySelector('[data-monitoring-history]');
+  if (!dashboardRoot && !historyRoot) return;
   const byId = id => document.getElementById(id);
   const show = (id, value) => { byId(id).textContent = value; };
-  const num = new Intl.NumberFormat('id-ID', {maximumFractionDigits:2});
+  const translate = value => window.t ? window.t(value) : value;
+  let num = new Intl.NumberFormat(document.documentElement.lang==='id'?'id-ID':'en-US', {maximumFractionDigits:2});
   const fmt = (value, unit = '') => value == null ? '—' : num.format(value) + (unit ? ' ' + unit : '');
   const rate = bits => bits == null ? '—' : bits >= 1000000 ? fmt(bits / 1000000, 'Mbps') : fmt(bits / 1000, 'kbps');
   const charts = new Map();
   const units = {qps:'QPS', cache_hit_ratio:'%', recursion_avg_ms:'ms', cpu_percent:'%', memory_used_mb:'MiB', disk_used_gb:'GiB'};
-  const serviceLabels = {active:'Aktif', inactive:'Nonaktif', failed:'Gagal', activating:'Memulai', deactivating:'Berhenti', unknown:'Status belum diketahui', 'not-installed':'Belum terpasang'};
+  const serviceLabels = {active:'Active', inactive:'Inactive', failed:'Failed', activating:'Starting', deactivating:'Stopping', unknown:'Status unknown', 'not-installed':'Not installed'};
   let payload;
   let colors = chartColors();
   let themeRevision = 0;
-  let serverOffset = 0;
+  let dashboardTime = new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB', {
+    timeZone:'Asia/Jakarta', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
+  });
   function chartColors() {
     const style = getComputedStyle(document.documentElement);
-    return Object.fromEntries(['chart-a','chart-b','chart-grid','muted','surface','ink','line']
+    return Object.fromEntries(['chart-a','chart-b','chart-c','chart-d','chart-e','chart-f','chart-grid','muted','surface','ink','line']
       .map(key => [key, style.getPropertyValue('--' + key).trim()]));
   }
+  const palette = () => ['chart-a','chart-b','chart-c','chart-d','chart-e','chart-f'].map(key => colors[key]);
   function timeLabel(seconds) {
-    return new Date(seconds * 1000 + serverOffset).toISOString().slice(11,19);
+    return dashboardTime.format(new Date(seconds * 1000));
   }
   function plot(key, series, unit) {
     if (!window.Chart) return;
     const datasets = series.map(([label, data], i) => ({
       label, data:data.map((y, index) => ({ x:Number(payload.history[index].epoch), y })),
-      borderColor:colors[i ? 'chart-b' : 'chart-a'], pointRadius:0, pointHoverRadius:3, borderWidth:2, spanGaps:90
+      borderColor:palette()[i % 6], backgroundColor:palette()[i % 6],
+      yAxisID:key === 'network' ? (i === 0 ? 'yRx' : 'yTx') : 'y',
+      pointRadius:0, pointHoverRadius:3, borderWidth:2, spanGaps:90, tension:.25
     }));
     const formatter = key === 'network' ? rate : value => fmt(value, unit);
     const data = {datasets};
@@ -207,9 +387,14 @@
         callbacks:{title:items=>timeLabel(items[0].parsed.x),label:item=>item.dataset.label + ' · ' + formatter(item.parsed.y)}
       }},
       scales:{
-        x:{type:'linear',min:payload.now - 600,max:payload.now,
+        x:{type:'linear',min:payload.now - 30,max:payload.now,
           ticks:{color:colors.muted,maxTicksLimit:5,callback:timeLabel},grid:{color:colors['chart-grid']}},
-        y:{beginAtZero:true,ticks:{color:colors.muted,maxTicksLimit:4,callback:formatter},grid:{color:colors['chart-grid']}}
+        ...(key === 'network' ? {
+          yRx:{type:'linear',position:'left',beginAtZero:true,title:{display:true,text:'RX (bit/s)',color:colors.muted},
+            ticks:{color:colors.muted,maxTicksLimit:4,callback:rate},grid:{color:colors['chart-grid']}},
+          yTx:{type:'linear',position:'right',beginAtZero:true,title:{display:true,text:'TX (bit/s)',color:colors.muted},
+            ticks:{color:colors.muted,maxTicksLimit:4,callback:rate},grid:{drawOnChartArea:false,color:colors['chart-grid']}}
+        } : {y:{beginAtZero:true,ticks:{color:colors.muted,maxTicksLimit:4,callback:formatter},grid:{color:colors['chart-grid']}}})
       }
     } : null;
     if (!chart) {
@@ -222,26 +407,153 @@
         chart.options = options;
         chart.themeRevision = themeRevision;
       }
-      chart.options.scales.x.min = payload.now - 600;
+      chart.options.scales.x.min = payload.now - 30;
       chart.options.scales.x.max = payload.now;
       chart.update('none');
     }
+  }
+  function doughnut(key, labels, values) {
+    if (!window.Chart) return;
+    const valid = labels.map((label, index) => ({label, value:Number(values[index])}))
+      .filter(item => Number.isFinite(item.value) && item.value > 0);
+    const entries = valid.length ? valid : [{label:'Belum tersedia',value:1}];
+    const target = byId('pie-' + key);
+    if (!target) return;
+    const existing = charts.get('pie-' + key);
+    const data = {
+      labels:entries.map(item=>item.label),
+      datasets:[{data:entries.map(item=>item.value),backgroundColor:entries.map((_,index)=>valid.length ? palette()[index % 6] : colors['chart-grid']),
+        borderColor:colors.surface,borderWidth:2,hoverOffset:4}]
+    };
+    const options = {
+      responsive:true,maintainAspectRatio:false,animation:{duration:450},cutout:'62%',
+      plugins:{legend:{position:'bottom',labels:{color:colors.muted,boxWidth:9,boxHeight:9,padding:10,font:{size:10}}},
+        tooltip:{backgroundColor:colors.surface,titleColor:colors.ink,bodyColor:colors.ink,borderColor:colors.line,borderWidth:1,
+          callbacks:{label:item=>{
+            const total=item.dataset.data.reduce((sum,value)=>sum+Number(value||0),0);
+            const percent=total ? Number(item.raw)/total*100 : 0;
+            return ` ${item.label}: ${fmt(item.raw)} (${fmt(percent)}%)`;
+          }}}}
+    };
+    if (!existing) {
+      const created = new Chart(target,{type:'doughnut',data,options});
+      created.themeRevision=themeRevision;
+      charts.set('pie-' + key,created);
+    } else {
+      existing.data=data;
+      if (existing.themeRevision !== themeRevision) {
+        existing.options=options;
+        existing.themeRevision=themeRevision;
+      }
+      existing.update('none');
+    }
+  }
+  function setProgress(key, value, total=100) {
+    const track=byId('progress-' + key);
+    if (!track) return;
+    const valid=value!==null && value!==undefined && Number.isFinite(Number(value))
+      && total!==null && total!==undefined && Number.isFinite(Number(total)) && Number(total)>0;
+    const percent=valid ? Math.max(0,Math.min(100,Number(value)/Number(total)*100)) : null;
+    byId('progress-fill-' + key).style.width=(percent ?? 0) + '%';
+    track.setAttribute('aria-valuenow',String(percent === null ? 0 : Math.round(percent)));
+    byId('progress-label-' + key).textContent=percent === null ? translate('Usage data is unavailable') : `${translate('Usage')} ${fmt(percent)}%`;
+  }
+  function distribution(key, source, available) {
+    const entries=Object.entries(source || {}).filter(([,value])=>Number.isFinite(Number(value)) && Number(value)>0)
+      .sort((a,b)=>Number(b[1])-Number(a[1]));
+    if (entries.length>6) {
+      const rest=entries.splice(5);
+      entries.push(['Lainnya',rest.reduce((sum,[,value])=>sum+Number(value),0)]);
+    }
+    const target=byId('pie-' + key);
+    if (!target || !window.Chart) return;
+    const labels=available && entries.length ? entries.map(([name])=>name) : ['Belum tersedia'];
+    const values=available && entries.length ? entries.map(([,value])=>Number(value)) : [1];
+    const existing=charts.get('pie-' + key);
+    const data={labels,datasets:[{data:values,backgroundColor:labels[0]==='Belum tersedia'?[colors['chart-grid']]:labels.map((_,i)=>palette()[i%6]),borderColor:colors.surface,borderWidth:2,hoverOffset:4}]};
+    const options={responsive:true,maintainAspectRatio:false,animation:{duration:450},cutout:'58%',
+      plugins:{legend:{position:'right',labels:{color:colors.muted,boxWidth:10,boxHeight:10,padding:12,font:{size:11}}},
+        tooltip:{backgroundColor:colors.surface,titleColor:colors.ink,bodyColor:colors.ink,borderColor:colors.line,borderWidth:1,
+          callbacks:{label:item=>{
+            const total=item.dataset.data.reduce((sum,value)=>sum+Number(value||0),0);
+            return ` ${item.label}: ${fmt(item.raw)} (${fmt(total ? Number(item.raw)/total*100 : 0)}%)`;
+          }}}}};
+    if (!existing) {
+      const created=new Chart(target,{type:'doughnut',data,options});
+      created.themeRevision=themeRevision;
+      charts.set('pie-' + key,created);
+    } else {
+      existing.data=data;
+      if (existing.themeRevision!==themeRevision) { existing.options=options; existing.themeRevision=themeRevision; }
+      existing.update('none');
+    }
+  }
+  if (historyRoot) {
+    const state=historyRoot.querySelector('[data-history-state]');
+    const historyCharts=new Map();
+    const historyDate=()=>new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
+      timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'
+    });
+    const makeOptions=(formatter)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:true,position:'bottom',labels:{color:colors.ink}},tooltip:{backgroundColor:colors.surface,titleColor:colors.ink,bodyColor:colors.ink,borderColor:colors.line,borderWidth:1,
+        callbacks:{title:items=>historyDate().format(new Date(items[0].parsed.x*1000)),label:item=>`${item.dataset.label} · ${formatter(item.parsed.y)}`}}},
+      scales:{x:{type:'linear',min:payload.now-2592000,max:payload.now,ticks:{color:colors.muted,maxTicksLimit:7,callback:value=>historyDate().format(new Date(value*1000))},grid:{color:colors['chart-grid']}},
+        y:{beginAtZero:true,ticks:{color:colors.muted,maxTicksLimit:5,callback:formatter},grid:{color:colors['chart-grid']}}}});
+    const historyPlot=(id,sets,unit)=>{
+      const formatter=value=>value==null?'—':fmt(value,unit);
+      const datasets=sets.map(([label,key],index)=>({label:translate(label),data:payload.history.map(row=>({x:Number(row.epoch),y:row[key]==null?null:Number(row[key])})),
+        borderColor:palette()[index%6],backgroundColor:palette()[index%6],pointRadius:0,pointHoverRadius:3,borderWidth:2,spanGaps:false,tension:.2}));
+      const existing=historyCharts.get(id),options=makeOptions(formatter);
+      if (!existing) historyCharts.set(id,new Chart(byId(id),{type:'line',data:{datasets},options}));
+      else {existing.data={datasets};existing.options=options;existing.update('none');}
+    };
+    const renderHistory=()=>{
+      if (!payload) return;
+      historyPlot('history-cpu',[['CPU usage','cpu_percent']],'%');
+      historyPlot('history-memory',[['Memory used','memory_used_mb']],'MiB');
+      historyPlot('history-dns',[['Total queries','total_queries'],['Total replies','total_replies']],'');
+      historyPlot('history-qps',[['Average QPS','avg_qps']],'QPS');
+    };
+    document.addEventListener('themechange',()=>{colors=chartColors();renderHistory();});
+    document.addEventListener('languagechange',()=>{num=new Intl.NumberFormat(document.documentElement.lang==='id'?'id-ID':'en-US',{maximumFractionDigits:2});renderHistory();});
+    fetch('/api/monitoring-history',{cache:'no-store',signal:AbortSignal.timeout(15000)})
+      .then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Could not load monitoring history.');return data;})
+      .then(data=>{payload=data;renderHistory();state.textContent=translate(data.history.length?'30-day history loaded':'No history has been recorded yet.');})
+      .catch(error=>{state.textContent=error.message;state.dataset.active='false';});
+    return;
   }
   function render() {
     if (!payload) return;
     const rows = payload.history;
     const latest = rows.at(-1) || {};
-    serverOffset = latest.recorded_at ? Date.parse(latest.recorded_at.replace(' ', 'T') + 'Z') - Number(latest.epoch) * 1000 : 0;
     show('host', payload.host);
     show('system-info', payload.os + ' · kernel ' + payload.kernel);
-    const service = serviceLabels[payload.services.unbound] ?? payload.services.unbound;
-    show('service', [service, payload.services.unbound_version, latest.epoch && latest.total_queries == null ? 'statistik belum tersedia' : ''].filter(Boolean).join(' · '));
-    show('sample', latest.epoch ? latest.recorded_at + (payload.now - latest.epoch > 5 ? ' · data terlambat' : '') : 'Belum ada sampel');
+    const service = translate(serviceLabels[payload.services.unbound] ?? payload.services.unbound);
+    show('service', [service, payload.services.unbound_version, latest.epoch && latest.total_queries == null ? translate('Statistics unavailable') : ''].filter(Boolean).join(' · '));
+    show('sample', latest.epoch ? latest.recorded_at + (payload.now - latest.epoch > 35 ? ' · ' + translate('data is delayed') : '') : translate('No samples yet'));
     for (const [key,unit] of Object.entries(units)) {
       const total = key === 'memory_used_mb' ? latest.memory_total_mb : key === 'disk_used_gb' ? latest.disk_total_gb : null;
       show('value-' + key, total == null ? fmt(latest[key], unit) : fmt(latest[key]) + ' / ' + fmt(total,unit));
       plot(key, [[unit,rows.map(row=>row[key] == null ? null : Number(row[key]))]], unit);
     }
+    const cacheHit=Number(latest.cache_hit_ratio);
+    if (latest.cache_hit_ratio != null && Number.isFinite(cacheHit) && latest.total_queries != null) {
+      doughnut('cache_hit_ratio',[translate('Cache hit'),translate('Cache miss')],[Math.max(0,Math.min(100,cacheHit)),Math.max(0,100-cacheHit)]);
+    } else doughnut('cache_hit_ratio',[translate('Not available')],[0]);
+    const memoryTotal=Number(latest.memory_total_mb), memoryUsed=Number(latest.memory_used_mb);
+    const cpuPercent=Number(latest.cpu_percent);
+    setProgress('cpu_percent',latest.cpu_percent);
+    if (latest.cpu_percent != null && Number.isFinite(cpuPercent)) {
+      doughnut('cpu_percent',[translate('Used'),translate('Available')],[Math.max(0,Math.min(100,cpuPercent)),Math.max(0,100-cpuPercent)]);
+    } else doughnut('cpu_percent',[translate('Not available')],[0]);
+    setProgress('memory_used_mb',memoryUsed,memoryTotal);
+    if (Number.isFinite(memoryTotal) && memoryTotal>0 && Number.isFinite(memoryUsed)) {
+      doughnut('memory_used_mb',['Terpakai','Tersedia'],[Math.max(0,memoryUsed),Math.max(0,memoryTotal-memoryUsed)]);
+    } else doughnut('memory_used_mb',[translate('Not available')],[0]);
+    const diskTotal=Number(latest.disk_total_gb), diskUsed=Number(latest.disk_used_gb);
+    if (latest.disk_total_gb != null && latest.disk_used_gb != null && Number.isFinite(diskTotal) && diskTotal>0 && Number.isFinite(diskUsed)) {
+      doughnut('disk_used_gb',['Terpakai','Tersedia'],[Math.max(0,diskUsed),Math.max(0,diskTotal-diskUsed)]);
+    } else doughnut('disk_used_gb',[translate('Not available')],[0]);
     const select = byId('interface');
     const names = Object.keys(latest.network || {});
     const selected = names.includes(select.value) ? select.value : names.includes(payload.interface) ? payload.interface : names.find(n => n !== 'lo') || names[0];
@@ -255,12 +567,30 @@
     show('detail-queries',fmt(latest.total_queries));
     show('detail-replies',fmt(latest.total_replies));
     show('detail-load',['load_1m','load_5m','load_15m'].map(k=>fmt(latest[k])).join(' / '));
-    show('detail-uptime', latest.uptime_seconds == null ? '—' : Math.floor(latest.uptime_seconds/86400) + ' hari ' + Math.floor(latest.uptime_seconds%86400/3600) + ' jam');
+    show('detail-uptime', latest.uptime_seconds == null ? '—' : Math.floor(latest.uptime_seconds/86400) + ' ' + translate('days') + ' ' + Math.floor(latest.uptime_seconds%86400/3600) + ' ' + translate('hours'));
     for (const [id, data] of [['types',latest.query_types], ['codes',latest.response_codes]]) {
       show('detail-' + id, latest.total_queries == null ? '—' : Object.entries(data || {}).map(([name,value])=>name+' '+fmt(value)).join(' · ') || '—');
     }
+    distribution('types',latest.query_types,latest.total_queries != null);
+    distribution('codes',latest.response_codes,latest.total_queries != null);
+    plot('dns-totals',[
+      ['Kueri',rows.map(row=>row.total_queries == null ? null : Number(row.total_queries))],
+      ['Jawaban',rows.map(row=>row.total_replies == null ? null : Number(row.total_replies))]
+    ],'');
+    plot('load',[
+      [translate('1 minute'),rows.map(row=>row.load_1m == null ? null : Number(row.load_1m))],
+      [translate('5 minutes'),rows.map(row=>row.load_5m == null ? null : Number(row.load_5m))],
+      [translate('15 minutes'),rows.map(row=>row.load_15m == null ? null : Number(row.load_15m))]
+    ],'');
   }
   byId('interface').addEventListener('change',render);
+  document.addEventListener('languagechange',()=>{
+    num=new Intl.NumberFormat(document.documentElement.lang==='id'?'id-ID':'en-US',{maximumFractionDigits:2});
+    dashboardTime=new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
+      timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+    });
+    render();
+  });
   document.addEventListener('themechange', () => {
     colors = chartColors();
     themeRevision++;

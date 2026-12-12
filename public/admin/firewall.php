@@ -58,7 +58,7 @@ page_start('Firewall UFW', true);
     <div class="flex flex-wrap gap-2">
       <?php foreach (['enable' => 'Aktifkan UFW', 'disable' => 'Nonaktifkan UFW'] as $action => $label): ?>
         <form data-api="firewall-<?= e($action) ?>" data-confirm="<?= e($action === 'enable'
-            ? 'Pastikan aturan SSH dan port web tersedia sebelum mengaktifkan UFW. Lanjutkan?'
+            ? 'UFW akan mengizinkan port SSH aktif yang terdeteksi, TCP/UDP 53, TCP 443/853, UDP 123 untuk NTP, dan ICMP masuk/keluar. Default incoming/outgoing/routed lainnya menjadi deny. Lanjutkan?'
             : 'Nonaktifkan UFW dan hentikan penerapan aturan firewall?') ?>">
           <input type="hidden" name="confirm" value="<?= e(strtoupper($action)) ?>">
           <button class="<?= $action === 'enable' ? 'btn-primary' : 'btn-secondary' ?> disabled:cursor-not-allowed disabled:opacity-40" type="submit"

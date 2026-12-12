@@ -24,6 +24,17 @@ CREATE TABLE IF NOT EXISTS metrics (
     INDEX idx_metrics_recorded_at (recorded_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS monitoring_history (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    recorded_at DATETIME NOT NULL,
+    cpu_percent DECIMAL(7,3) NULL,
+    memory_used_mb BIGINT UNSIGNED NULL,
+    total_replies BIGINT UNSIGNED NULL,
+    total_queries BIGINT UNSIGNED NULL,
+    avg_qps DECIMAL(14,4) NULL,
+    UNIQUE KEY uq_monitoring_history_recorded_at (recorded_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 CREATE TABLE IF NOT EXISTS blocklists (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -76,6 +87,7 @@ CREATE TABLE IF NOT EXISTS panel_account (
     id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
     username VARCHAR(255) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    must_change_password BOOLEAN NOT NULL DEFAULT 1,
     recovery_email VARCHAR(254) NULL,
     session_version CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

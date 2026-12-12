@@ -19,8 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $username = form_string($_POST, 'username');
             $password = form_string($_POST, 'password');
             $account = panel_account(db());
-            $valid = !$tooMany && strlen($password) <= 4096 && password_verify($password, $account['password_hash'])
-                && hash_equals($account['username'], $username);
+            $valid = !$tooMany && $username === 'admin' && $account['username'] === 'admin'
+                && strlen($password) <= 4096 && password_verify($password, $account['password_hash']);
             if ($valid) {
                 session_regenerate_id(true);
                 $_SESSION = ['admin_session_version' => $account['session_version']];
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!preg_match('~^/(?:settings(?:/[a-z]+(?:-[a-z]+)*)?)?$~D', $next)) {
                     $next = '/';
                 }
-                header('Location: ' . $next);
+                header('Location: ' . (!empty($account['must_change_password']) ? '/settings/account?force=1' : $next));
                 exit;
             }
             if (!$tooMany) {
@@ -59,7 +59,7 @@ unset($_SESSION['password_reset_success']);
     <?php if ($message !== ''): ?><div class="mt-5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200"><?= e($message) ?></div><?php endif; ?>
     <form method="post" class="mt-6 space-y-4">
       <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="next" value="<?= e($next) ?>">
-      <label class="block"><span class="mb-2 block text-sm">Nama pengguna</span><input class="form-input" name="username" autocomplete="username" required></label>
+      <label class="block"><span class="mb-2 block text-sm">Nama pengguna</span><input class="form-input" name="username" value="admin" autocomplete="username" required></label>
       <label class="block"><span class="mb-2 block text-sm">Password</span><input class="form-input" type="password" name="password" autocomplete="current-password" required></label>
       <button class="btn-primary w-full" type="submit"><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i>Masuk</button>
     </form>

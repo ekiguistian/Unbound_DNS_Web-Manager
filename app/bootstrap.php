@@ -4,6 +4,8 @@ declare(strict_types=1);
 const APP_ROOT = __DIR__ . '/..';
 const APP_ENV_FILE = '/etc/unbound-web/.env';
 
+date_default_timezone_set('Asia/Jakarta');
+
 function load_app_env(string $file): array
 {
     if (!is_file($file) || !is_readable($file)) {
@@ -66,6 +68,10 @@ function db(): PDO
         PDO::ATTR_EMULATE_PREPARES => false,
         PDO::ATTR_TIMEOUT => 5,
     ]);
+    // SQL DATETIME values, NOW(), FROM_UNIXTIME(), and UNIX_TIMESTAMP() must
+    // share the application's WIB clock even when MySQL itself runs on UTC.
+    // A numeric offset avoids requiring MySQL timezone tables on the host.
+    $pdo->exec("SET time_zone = '+07:00'");
     return $pdo;
 }
 
@@ -87,7 +93,7 @@ if (PHP_SAPI !== 'cli') {
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
     header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
-    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' https://cdnjs.cloudflare.com data:; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
 }
 
 // System ini di buat dan hasil ide oleh Eki Guistian, Anda boleh memakai dan memdifikasi dengan syarat tetap membuka code ke public dan mencatumkan sumber dari Eki guistian. sesuai aturan opensource

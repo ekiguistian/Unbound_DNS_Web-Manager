@@ -4,10 +4,18 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-die() { echo "$*" >&2; exit 1; }
-stage='Pemeriksaan awal'
-step() { stage=$1; printf '\n%s\n' "$stage"; }
-trap 'code=$?; printf "Installer gagal pada tahap %s, baris %s (exit %s). Periksa pesan error di atas.\n" "$stage" "$LINENO" "$code" >&2; exit "$code"' ERR
+cli_color=0
+if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-dumb} != dumb ]]; then cli_color=1; fi
+cli_mark() { if ((cli_color)); then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$3"; fi; }
+cli_error() { printf '%s %s\n' "$(cli_mark '1;31' '✗' 'ERROR')" "$*" >&2; }
+cli_success() { printf '%s %s\n' "$(cli_mark '1;32' '✓' 'OK')" "$*"; }
+die() { cli_error "$*"; exit 1; }
+stage='Initial checks'
+step() {
+    stage=$1
+    printf '\n%s %s\n' "$(cli_mark '1;36' '╭─' '---')" "$stage"
+}
+trap 'code=$?; cli_error "Installer failed during: $stage (line $LINENO, exit $code). Review the preceding output."; exit "$code"' ERR
 [[ $EUID = 0 ]] || die 'Jalankan lewat sudo bash install.sh.'
 source /etc/os-release
 [[ ${ID:-} = ubuntu ]] || die 'Installer membutuhkan Ubuntu Server. Ubuntu 22.04 LTS didukung.'
@@ -16,6 +24,7 @@ src=$(cd -- "$(dirname -- "$0")" && pwd -P)
 dest=/opt/www/unbound-web
 conf=/etc/unbound-web
 mode=${1:-install}
+fresh_panel_install=0
 [[ $# = 0 || ( $# = 1 && $mode = --update ) ]] || die 'Gunakan install.sh untuk pemasangan atau update.sh untuk pembaruan.'
 if [[ $mode = --update && ! -s $conf/.env ]]; then
     die 'Panel belum terpasang. Jalankan sudo bash install.sh untuk pemasangan awal.'
@@ -27,9 +36,63 @@ done
 exec 9>/run/unbound-web-install.lock
 flock -n 9 || die 'Installer lain sedang berjalan.'
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
+update_backup_dir=''
+update_database=''
+update_backup_ready=0
+finish_install() {
+    local result=$?
+    if [[ $mode = --update && $update_backup_ready = 1 && $result != 0 ]]; then
+        printf 'Pembaruan gagal; memulihkan aplikasi, konfigurasi, dan database dari %s\n' "$update_backup_dir" >&2
+        if [[ -f $update_backup_dir/application.tar ]]; then
+            # rsync --delete may have added files that did not exist in the snapshot.
+            # Clear only the fixed application directories captured above, then restore them.
+            for folder in app bin database public src share; do
+                rm -rf -- "$dest/$folder" || result=1
+            done
+            tar -xpf "$update_backup_dir/application.tar" -C / || result=1
+        fi
+        if [[ -f $update_backup_dir/system-config.tar ]]; then
+            tar -xpf "$update_backup_dir/system-config.tar" -C / || result=1
+        fi
+        if [[ -n $update_database && -f $update_backup_dir/database.sql ]]; then
+            mysql --protocol=socket --user=root "$update_database" < "$update_backup_dir/database.sql" || result=1
+        fi
+        systemctl daemon-reload || true
+        for unit in mysql unbound php8.4-fpm nginx unbound-web-monitor; do systemctl restart "$unit" >/dev/null 2>&1 || true; done
+        printf 'Rollback selesai. Salinan lengkap tetap tersedia di %s\n' "$update_backup_dir" >&2
+    fi
+    [[ -z ${tmp:-} || ! -d $tmp ]] || rm -rf -- "$tmp"
+    exit "$result"
+}
+trap finish_install EXIT
 
-step "Menyiapkan repositori Ubuntu ${VERSION_ID:-}"
+if [[ $mode = --update ]]; then
+    backup_root=/var/backups/unbound-web/updates
+    install -d -m 0700 "$backup_root"
+    update_backup_dir="$backup_root/$(date +%Y%m%d-%H%M%S)-$$"
+    install -d -m 0700 "$update_backup_dir"
+    app_paths=()
+    for path in opt/www/unbound-web/app opt/www/unbound-web/bin opt/www/unbound-web/database opt/www/unbound-web/public opt/www/unbound-web/src opt/www/unbound-web/share; do
+        [[ -e /$path ]] && app_paths+=("$path")
+    done
+    ((${#app_paths[@]})) || die 'Direktori aplikasi lama tidak ditemukan; rollback tidak dapat disiapkan.'
+    tar -cpf "$update_backup_dir/application.tar" --exclude='opt/www/unbound-web/.updates' -C / "${app_paths[@]}"
+    chmod 0600 "$update_backup_dir/application.tar"
+    system_paths=(etc/unbound-web etc/unbound etc/nginx/sites-available/unbound-web etc/nginx/sites-enabled/unbound-web
+        etc/php/8.4/fpm/pool.d/unbound-web.conf etc/php/8.4/fpm/service.d/unbound-web.conf
+        etc/php/8.4/fpm/service.d etc/systemd/system/php8.4-fpm.service.d/unbound-web.conf
+        etc/systemd/system/unbound-web-monitor.service etc/systemd/system/unbound-web-update.service
+        etc/sudoers.d/unbound-web etc/ufw etc/localtime etc/timezone)
+    present_paths=()
+    for path in "${system_paths[@]}"; do [[ -e /$path || -L /$path ]] && present_paths+=("$path"); done
+    if ((${#present_paths[@]})); then
+        tar -cpf "$update_backup_dir/system-config.tar" --exclude='etc/unbound/blocklist' -C / "${present_paths[@]}"
+        chmod 0600 "$update_backup_dir/system-config.tar"
+    fi
+    update_backup_ready=1
+fi
+
+step "Preparing Ubuntu ${VERSION_ID:-} repositories"
 apt=(apt-get -o DPkg::Lock::Timeout=180 -o Acquire::Retries=3)
 "${apt[@]}" update
 "${apt[@]}" install -y ca-certificates gnupg software-properties-common
@@ -51,10 +114,22 @@ done
 for package in "${php_packages[@]}" dnsperf libnghttp2-14 libnghttp2-dev; do
     has_candidate "$package" || die "Paket $package belum tersedia. Periksa repository Ubuntu ${VERSION_CODENAME:-}, universe, dan PPA ondrej/php."
 done
-step 'Memasang MySQL, PHP 8.4, Nginx, dan dependensi panel'
-"${apt[@]}" install -y mysql-server mysql-client nginx "${php_packages[@]}" \
+step 'Installing MySQL, PHP 8.4, Nginx, and panel dependencies'
+"${apt[@]}" install -y mysql-server mysql-client nginx unbound unbound-anchor ufw "${php_packages[@]}" \
     openssl sudo cron curl rsync python3 dnsperf iproute2 git libnghttp2-14 libnghttp2-dev
 php8.4 -r 'exit(PHP_VERSION_ID >= 80400 && extension_loaded("pdo_mysql") && extension_loaded("openssl") && in_array("argon2id", password_algos(), true) ? 0 : 1);' || die 'PHP 8.4 membutuhkan pdo_mysql, OpenSSL, dan Argon2id.'
+
+step 'Setting Asia/Jakarta system time and enabling NTP'
+timedatectl set-timezone Asia/Jakarta
+if ! systemctl is-active --quiet chrony && ! systemctl is-active --quiet systemd-timesyncd; then
+    if ! dpkg-query -W -f='${Status}' systemd-timesyncd 2>/dev/null | grep -q 'install ok installed'; then
+        "${apt[@]}" install -y systemd-timesyncd
+    fi
+    systemctl enable --now systemd-timesyncd
+fi
+timedatectl set-ntp true
+[[ $(timedatectl show -p Timezone --value) = Asia/Jakarta ]] || die 'Timezone sistem gagal diatur ke Asia/Jakarta.'
+[[ $(timedatectl show -p NTP --value) = yes ]] || die 'Sinkronisasi NTP belum aktif. Periksa systemd-timesyncd atau chrony.'
 
 host=${WEB_HOST:-}
 if [[ -z $host && -s $conf/web-host ]]; then
@@ -84,7 +159,7 @@ except ValueError:
 PY
 )
 
-step 'Memeriksa akses MySQL lokal'
+step 'Checking local MySQL access'
 systemctl enable --now mysql
 mysql=(mysql --protocol=socket --user=root --connect-timeout=10)
 "${mysql[@]}" -N -B -e 'SELECT VERSION()' || die 'Login root MySQL gagal. Jika memakai password root, siapkan /root/.my.cnf dengan bagian [client], user=root, dan password yang sesuai (chmod 600).'
@@ -92,6 +167,7 @@ mysql=(mysql --protocol=socket --user=root --connect-timeout=10)
 [[ -s $tmp/collation ]] || die 'Schema panel membutuhkan MySQL 8.0 atau lebih baru.'
 
 if [[ ! -e $conf/.env ]]; then
+    fresh_panel_install=1
     step 'Menyiapkan email pemulihan akun'
     recovery_email=${RECOVERY_EMAIL:-}
     valid_email() {
@@ -106,7 +182,7 @@ if [[ ! -e $conf/.env ]]; then
     done
 fi
 
-step 'Menyalin aplikasi dan menyiapkan akun layanan'
+step 'Installing application files and preparing service accounts'
 id unbound-web >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin unbound-web
 install -d -m 0750 -o root -g unbound-web "$conf"
 install -d -m 0750 -o unbound-web -g unbound-web /var/lib/unbound-web
@@ -127,6 +203,8 @@ for folder in app bin database public src; do
     install -d -m 0755 "$dest/$folder"
     rsync -rptgo --delete --chown=root:root --chmod=D755,F644 "$src/$folder/" "$dest/$folder/"
 done
+install -d -m 0755 "$dest/share"
+install -m 0644 -o root -g root "$src/unbound.conf.example" "$dest/share/unbound.conf.example"
 install -m 0755 -o root -g root "$src/bin/manage.py" /usr/local/sbin/unbound-web-manage
 cat > "$tmp/sudoers" <<'SUDOERS'
 unbound-web ALL=(root) NOPASSWD: /usr/local/sbin/unbound-web-manage
@@ -157,7 +235,7 @@ if [[ ! -e $conf/account.key ]]; then
 fi
 chown root:unbound-web "$conf/account.key"
 chmod 0640 "$conf/account.key"
-step 'Menyiapkan database dan migrasi'
+step 'Preparing database and applying migrations'
 # Read values with the same parser as the runtime. Never source .env as shell code.
 php8.4 -r 'require $argv[1]; foreach (["DB_NAME","DB_USER","DB_HOST","DB_PASS"] as $key) {
     $v = app_env($key); if ($v === "" || strpbrk($v, "\r\n") !== false) exit(1); echo $v, "\n";
@@ -171,6 +249,12 @@ db_pass=${settings[3]}
 [[ $db_name =~ ^[a-zA-Z0-9_]{1,64}$ && $db_user =~ ^[a-zA-Z0-9_]{1,32}$ ]] || die 'Nama database atau pengguna tidak valid.'
 case "${db_name,,}" in mysql|sys|information_schema|performance_schema) die 'Gunakan DB khusus panel.';; esac
 [[ $db_host = 127.0.0.1 || $db_host = localhost ]] || die 'Installer ini memakai MySQL lokal.'
+if [[ $mode = --update ]]; then
+    step 'Mencadangkan database sebelum migrasi'
+    mysqldump --protocol=socket --user=root --single-transaction --routines --triggers --events "$db_name" > "$update_backup_dir/database.sql"
+    chmod 0600 "$update_backup_dir/database.sql"
+    update_database=$db_name
+fi
 # The identifier alphabet is restricted above. Quote password literals with backslash escaping disabled.
 sql_pass=${db_pass//\'/\'\'}
 "${mysql[@]}" <<SQL
@@ -180,6 +264,12 @@ CREATE USER IF NOT EXISTS '$db_user'@'$db_host' IDENTIFIED BY '$sql_pass';
 GRANT SELECT,INSERT,UPDATE,DELETE ON \`$db_name\`.* TO '$db_user'@'$db_host';
 SQL
 "${mysql[@]}" "$db_name" < "$dest/database/schema.sql"
+account_password_flag=$("${mysql[@]}" -N -B "$db_name" -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='panel_account' AND column_name='must_change_password'")
+if [[ $account_password_flag = 0 ]]; then
+    "${mysql[@]}" "$db_name" -e 'ALTER TABLE panel_account ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 1 AFTER password_hash'
+fi
+# Keep the sole administrator identity stable and require existing installations to rotate credentials once.
+"${mysql[@]}" "$db_name" -e "UPDATE panel_account SET username='admin', must_change_password=1 WHERE id=1 AND username<>'admin'"
 # Older deployments may predate individual Linux metrics.
 while IFS='|' read -r column definition; do
     exists=$("${mysql[@]}" -N -B "$db_name" -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='metrics' AND column_name='$column'")
@@ -205,12 +295,28 @@ settings_size=$("${mysql[@]}" -N -B "$db_name" -e "SELECT character_maximum_leng
 if [[ $settings_size -lt 2048 ]]; then
     "${mysql[@]}" "$db_name" -e 'ALTER TABLE app_settings MODIFY setting_value VARCHAR(2048) NOT NULL'
 fi
+history_initialized=$("${mysql[@]}" -N -B "$db_name" -e 'SELECT EXISTS(SELECT 1 FROM monitoring_history)')
+if [[ $history_initialized = 0 ]]; then
+    # Preserve recent historical samples on upgrades without repeatedly scanning them.
+    "${mysql[@]}" "$db_name" <<'SQL'
+INSERT IGNORE INTO monitoring_history (recorded_at,cpu_percent,memory_used_mb,total_replies,total_queries,avg_qps)
+SELECT FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(m.recorded_at)/30)*30),m.cpu_percent,m.memory_used_mb,
+       m.total_replies,m.total_queries,m.qps
+FROM metrics m
+INNER JOIN (
+    SELECT MAX(id) AS id FROM metrics
+    WHERE recorded_at >= NOW() - INTERVAL 30 DAY
+    GROUP BY FLOOR(UNIX_TIMESTAMP(recorded_at)/30)
+) slots ON slots.id=m.id;
+SQL
+fi
 runuser -u unbound-web -- php8.4 -r 'require $argv[1]; db()->query("SELECT id FROM metrics LIMIT 1");' "$dest/app/bootstrap.php"
 runuser -u unbound-web -- php8.4 "$dest/bin/seed-account.php"
 runuser -u unbound-web -- php8.4 "$dest/bin/seed-domains.php"
 runuser -u unbound-web -- php8.4 "$dest/bin/seed-filters.php"
+/usr/local/sbin/unbound-web-manage encrypted-dns-remove-doh
 
-step 'Menyiapkan PHP-FPM dan cron'
+step 'Configuring PHP-FPM and scheduled tasks'
 pool=/etc/php/8.4/fpm/pool.d/unbound-web.conf
 if [[ -f $pool ]]; then cp -p "$pool" "$tmp/previous-pool"; fi
 cat > "$tmp/pool" <<'POOL'
@@ -293,7 +399,7 @@ systemctl daemon-reload
 systemctl enable unbound-web-monitor
 systemctl restart unbound-web-monitor
 
-step "Menyiapkan HTTPS untuk $host"
+step "Configuring HTTPS for $host"
 install -d -m 0700 "$conf/tls"
 cert="$conf/tls/panel.crt"
 key="$conf/tls/panel.key"
@@ -341,10 +447,16 @@ if ! nginx -t; then
 fi
 systemctl enable --now nginx
 systemctl reload nginx
-for unit in mysql php8.4-fpm nginx cron unbound-web-monitor; do
+systemctl enable --now unbound
+if [[ $fresh_panel_install = 1 ]]; then
+    step 'Enabling strict DNSSEC validation for the first installation'
+    /usr/local/sbin/unbound-web-manage dnssec-anchor
+    /usr/local/sbin/unbound-web-manage dnssec-enable
+fi
+for unit in mysql php8.4-fpm nginx cron unbound unbound-web-monitor; do
     systemctl is-active --quiet "$unit" || die "Layanan $unit belum aktif. Cek journalctl -u $unit -n 50."
 done
-step 'Memeriksa akses HTTPS dan halaman login'
+step 'Verifying HTTPS and the sign-in page'
 curl --fail --silent --show-error --retry 5 --retry-connrefused --connect-timeout 5 --max-time 30 --cacert "$cert" \
     --noproxy '*' --resolve "$host:443:127.0.0.1" "https://$host/login" -o "$tmp/login"
 grep -q 'name="password"' "$tmp/login" || die 'Halaman login panel belum dapat diverifikasi.'
@@ -375,5 +487,6 @@ if grep -Eq '^[[:space:]]*ADMIN_(USER|PASS|RECOVERY_EMAIL)[[:space:]]*=' "$conf/
     install -m 0640 -o root -g unbound-web "$tmp/runtime-env" "$env_stage"
     mv -fT -- "$env_stage" "$conf/.env"
 fi
+cli_success 'Installation and service verification completed.'
 
 # System ini di buat dan hasil ide oleh Eki Guistian, Anda boleh memakai dan memdifikasi dengan syarat tetap membuka code ke public dan mencatumkan sumber dari Eki guistian. sesuai aturan opensource

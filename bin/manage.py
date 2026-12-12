@@ -429,6 +429,41 @@ def control_certificates():
     print("Sertifikat kontrol dibuat di /etc/unbound. Atur bagian remote-control untuk menggunakannya.")
 
 
+def encrypted_dns_certificate():
+    data = json.loads(sys.stdin.buffer.read(2049))
+    domain = data.get("domain") if isinstance(data, dict) else None
+    if not isinstance(domain, str) or len(domain) > 253 or not re.fullmatch(
+            r"(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(?:\.(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?))+", domain):
+        raise ValueError("Masukkan nama domain lengkap yang valid, misalnya dns.example.com.")
+    domain = domain.lower()
+    directory = Path("/etc/unbound/unbound-web-tls")
+    certificate, key = directory / f"{domain}.pem", directory / f"{domain}-key.pem"
+    if any(path.exists() or path.is_symlink() for path in (certificate, key)):
+        raise ValueError(f"File sudah ada di {directory}; hapus atau pindahkan file lama sebelum membuat ulang.")
+    directory.mkdir(mode=0o750, exist_ok=True)
+    directory_stat = directory.stat()
+    if (directory.is_symlink() or directory.resolve() != directory or directory_stat.st_uid != 0
+            or directory_stat.st_mode & 0o022):
+        raise ValueError("Lokasi sertifikat tidak aman.")
+    group = grp.getgrnam("unbound").gr_gid
+    with tempfile.TemporaryDirectory(dir=directory) as stage:
+        staged_key, staged_cert = Path(stage, "key.pem"), Path(stage, "cert.pem")
+        command("/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256",
+                "-days", "397", "-subj", f"/CN={domain}", "-addext", f"subjectAltName=DNS:{domain}",
+                "-keyout", str(staged_key), "-out", str(staged_cert))
+        os.chmod(staged_key, 0o640)
+        os.chown(staged_key, 0, group)
+        os.chmod(staged_cert, 0o640)
+        os.chown(staged_cert, 0, group)
+        os.replace(staged_key, key)
+        try:
+            os.replace(staged_cert, certificate)
+        except OSError:
+            key.unlink(missing_ok=True)
+            raise
+    print(json.dumps({"certificate": str(certificate), "key": str(key), "domain": domain}))
+
+
 def live_option(cache, name):
     result = subprocess.run(["/usr/sbin/unbound-control", "-c", cache, "get_option", name],
                             capture_output=True, text=True, check=True, timeout=1)
@@ -717,7 +752,7 @@ def encrypted_config_directives():
 
 
 def encrypted_certificate_state(certificate, key):
-    state = {"certificate": certificate, "key": key, "valid": False, "expires": "", "message": "Sertifikat belum dikonfigurasi."}
+    state = {"certificate": certificate, "key": key, "valid": False, "trusted": False, "expires": "", "message": "Sertifikat belum dikonfigurasi."}
     if not certificate and not key:
         return state
     if not certificate or not key:
@@ -753,13 +788,20 @@ def encrypted_certificate_state(certificate, key):
         chain = subprocess.run(["/usr/bin/openssl", "verify", "-CApath", "/etc/ssl/certs",
                                 "-untrusted", str(cert_path), str(cert_path)],
                                capture_output=True, text=True, timeout=5)
-        if chain.returncode:
-            raise ValueError("Rantai sertifikat tidak dipercaya sistem. Gunakan fullchain dari CA tepercaya.")
+        trusted = chain.returncode == 0
+        if not trusted:
+            local_root = Path("/etc/unbound/unbound-web-tls")
+            self_signed = (cert_path.parent == local_root and
+                           subprocess.run(["/usr/bin/openssl", "verify", "-CAfile", str(cert_path), str(cert_path)],
+                                          capture_output=True, text=True, timeout=5).returncode == 0)
+            if not self_signed:
+                raise ValueError("Rantai sertifikat tidak dipercaya sistem. Gunakan fullchain dari CA tepercaya.")
         expires = re.search(r"notAfter=(.+)", checked_cert.stdout)
         # Keep the configured symlink path (for example Certbot's /live/ path) so
         # certificate renewals continue to be picked up after the next restart.
-        state.update(valid=True,
-                     expires=expires[1] if expires else "", message="Sertifikat dipercaya sistem, belum kedaluwarsa, dan private key cocok.")
+        state.update(valid=True, trusted=trusted,
+                     expires=expires[1] if expires else "", message=("Sertifikat dipercaya sistem, belum kedaluwarsa, dan private key cocok." if trusted else
+                     "Sertifikat lokal valid dan private key cocok, tetapi klien harus mempercayai sertifikat ini secara manual."))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         state["message"] = str(error)
     return state
@@ -772,7 +814,6 @@ def encrypted_dns_state():
         return values[key][-1]["value"] if values[key] else default
 
     tls_port = option("tls-port", "853")
-    https_port = option("https-port", "443")
     certificate = encrypted_certificate_state(option("tls-service-pem", ""), option("tls-service-key", ""))
     listener_rows = []
     for item in values["interface"]:
@@ -807,31 +848,86 @@ def encrypted_dns_state():
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
 
-    tls_supported, doh_supported = encrypted_dns_capabilities()
+    tls_supported = encrypted_dns_capabilities()
     return {"service": active("unbound"), "interfaces": interfaces, "certificate": certificate,
-            "tls_supported": tls_supported, "doh_supported": doh_supported,
-            "dot": protocol_state(tls_port), "doh": protocol_state(https_port)}
+            "tls_supported": tls_supported, "dot": protocol_state(tls_port)}
 
 
 def encrypted_dns_capabilities():
     version = subprocess.run(["/usr/sbin/unbound", "-V"], capture_output=True, text=True, timeout=5)
     output = (version.stdout + version.stderr).lower() if version.returncode == 0 else ""
     tls = any(library in output for library in ("openssl", "libressl", "mbedtls", "wolfssl"))
-    return tls, tls and "nghttp2" in output
+    return tls
+
+
+def remove_doh_listener():
+    directives = encrypted_config_directives()
+    https = [item for item in directives if item["key"] == "https-port"]
+    if not https:
+        print("Tidak ada konfigurasi listener DoH yang perlu dihapus.")
+        return
+    ports = {item["value"] for item in https}
+    changes = {}
+    for item in directives:
+        remove = item["key"] == "https-port"
+        if item["key"] == "interface":
+            values = directive_args(item["value"])
+            if values:
+                _, separator, port = values[0].rpartition("@")
+                remove = separator and port in ports
+        if remove:
+            changes.setdefault(item["path"], set()).add(item["line"] - 1)
+    if not changes:
+        print("Tidak ada interface DoH yang perlu dihapus.")
+        return
+
+    old_files, replacements = {}, {}
+    backup_dir = Path("/var/backups/unbound-web")
+    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(backup_dir, 0o700)
+    stamp = str(int(time.time()))
+    for filename, indexes in changes.items():
+        path = trusted_config_path(Path(filename), Path("/etc/unbound"))
+        old = path.read_bytes()
+        old_files[path] = old
+        stat = path.stat()
+        backup = backup_dir / f"doh-removal-{stamp}-{len(old_files)}.conf"
+        atomic(backup, old, 0o600)
+        lines = old.decode().splitlines(keepends=True)
+        replacements[path] = ("".join(line for index, line in enumerate(lines) if index not in indexes).encode(),
+                              stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+
+    was_active = active("unbound") == "active"
+    try:
+        for path, (content, mode, owner) in replacements.items():
+            atomic(path, content, mode, owner)
+        checked("/usr/sbin/unbound-checkconf", UNBOUND)
+        if was_active:
+            command("systemctl", "restart", "unbound")
+            command("systemctl", "is-active", "--quiet", "unbound")
+        record_config()
+    except (ValueError, OSError, subprocess.SubprocessError):
+        for path, old in old_files.items():
+            stat = path.stat()
+            atomic(path, old, stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+        if was_active:
+            command("systemctl", "restart", "unbound")
+        raise
+    print("Listener DoH dihapus. Salinan konfigurasi sebelumnya tersimpan di /var/backups/unbound-web.")
 
 
 def set_encrypted_dns(protocol, enabled):
-    if protocol not in ("dot", "doh") or enabled not in ("0", "1"):
-        raise ValueError("Pilihan layanan DoT/DoH tidak valid.")
+    if protocol != "dot" or enabled not in ("0", "1"):
+        raise ValueError("Pilihan listener DoT tidak valid.")
     data = json.loads(sys.stdin.buffer.read(8193))
     if not isinstance(data, dict):
-        raise ValueError("Data layanan DoT/DoH tidak valid.")
+        raise ValueError("Data listener DoT tidak valid.")
     interface, port = data.get("interface"), data.get("port")
     certificate, key = data.get("certificate", ""), data.get("key", "")
     if not all(isinstance(value, str) for value in (interface, port, certificate, key)):
         raise ValueError("Data interface, port, atau sertifikat tidak valid.")
     if len(interface) > 45 or len(port) > 5 or len(certificate) > 512 or len(key) > 512:
-        raise ValueError("Data layanan DoT/DoH terlalu panjang.")
+        raise ValueError("Data listener DoT terlalu panjang.")
     if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         raise ValueError("Port harus berada di antara 1 dan 65535.")
     try:
@@ -845,27 +941,20 @@ def set_encrypted_dns(protocol, enabled):
     content = old.decode()
     directives = encrypted_config_directives()
     main = path.resolve()
-    setting_keys = {"tls-port", "https-port", "tls-service-key", "tls-service-pem"}
+    setting_keys = {"tls-port", "tls-service-key", "tls-service-pem"}
     included_settings = [item for item in directives if item["key"] in setting_keys and item["path"] != main]
-    requested_port_key = "tls-port" if protocol == "dot" else "https-port"
-    other_protocol = "doh" if protocol == "dot" else "dot"
+    requested_port_key = "tls-port"
     if enabled == "1" and any(item["key"] in {requested_port_key, "tls-service-key", "tls-service-pem"} for item in included_settings):
         raise ValueError("Opsi TLS sudah didefinisikan pada file include. Kelola opsi tersebut melalui editor konfigurasi utama terlebih dahulu.")
     if enabled == "1":
-        tls_supported, doh_supported = encrypted_dns_capabilities()
+        tls_supported = encrypted_dns_capabilities()
         if not tls_supported:
             raise ValueError("Binary Unbound belum mendukung layanan TLS. Pasang paket Unbound yang dibangun dengan dukungan TLS/OpenSSL.")
-        if protocol == "doh" and not doh_supported:
-            raise ValueError("Binary Unbound belum mendukung DoH (libnghttp2). Jalankan installer/pembaruan dan gunakan paket Unbound yang dibangun dengan dukungan nghttp2.")
 
     current = encrypted_dns_state()
     cert_state = encrypted_certificate_state(certificate, key) if enabled == "1" else current["certificate"]
     if enabled == "1" and not cert_state["valid"]:
         raise ValueError(cert_state["message"])
-    if enabled == "1" and current[other_protocol]["enabled"]:
-        active_cert = current["certificate"]
-        if (active_cert.get("certificate"), active_cert.get("key")) != (cert_state.get("certificate"), cert_state.get("key")):
-            raise ValueError("DoT dan DoH memakai satu pasangan sertifikat. Pertahankan sertifikat aktif yang sama untuk kedua layanan.")
     actual_ips = {row["ip"] for row in current["interfaces"]}
     if enabled == "1" and address not in actual_ips:
         raise ValueError("Alamat IP tersebut tidak lagi aktif pada interface server. Muat ulang halaman.")
@@ -873,9 +962,6 @@ def set_encrypted_dns(protocol, enabled):
     if enabled == "1":
         directives = encrypted_config_directives()
         requested_port = str(port)
-        other_port = current[other_protocol]["port"]
-        if requested_port == other_port and current[other_protocol]["enabled"]:
-            raise ValueError("DoT dan DoH tidak dapat memakai port yang sama.")
         if requested_port_key in {item["key"] for item in directives if item["path"] != main}:
             raise ValueError("Port layanan TLS dikelola pada file include. Ubah konfigurasi tersebut melalui editor terlebih dahulu.")
     else:
@@ -929,22 +1015,19 @@ def set_encrypted_dns(protocol, enabled):
             del lines[index]
     content = "".join(lines)
 
-    active_other = current[other_protocol]["enabled"] and enabled == "0"
     if enabled == "1":
         content = edit_server(content, {requested_port_key: requested_port,
                                         "tls-service-pem": json.dumps(cert_state["certificate"]),
                                         "tls-service-key": json.dumps(cert_state["key"])})
-    elif not active_other:
-        # Keep the TLS certificate options in place; without an encrypted listener they
-        # do not expose a service, and retaining them preserves manually managed TLS settings.
-        pass
+    # Keep TLS certificate options in place when disabling the listener; without
+    # a TLS interface they do not expose a service and may be operator-managed.
     data_bytes = content.encode()
     if data_bytes != old:
         validate_web_config("unbound", content)
         running = active("unbound") == "active"
         apply_config("unbound", path, old, data_bytes, reload=running, restart=running,
                      after=record_config)
-        print("Konfigurasi " + ("DoT" if protocol == "dot" else "DoH") + (" diaktifkan." if enabled == "1" else " dinonaktifkan.")
+        print("Konfigurasi DoT " + ("diaktifkan." if enabled == "1" else "dinonaktifkan.")
               + (" Unbound dimulai ulang." if running else " Perubahan berlaku saat Unbound dijalankan."))
     else:
         print("Tidak ada perubahan pada konfigurasi.")
@@ -1408,6 +1491,10 @@ def main(args):
                 save_network(*params)
             elif op == "encrypted-dns-set" and len(params) == 2:
                 set_encrypted_dns(*params)
+            elif op == "encrypted-dns-certificate" and not params:
+                encrypted_dns_certificate()
+            elif op == "encrypted-dns-remove-doh" and not params:
+                remove_doh_listener()
             elif op in ("zabbix-metrics-enable", "zabbix-metrics-disable") and not params:
                 set_zabbix_metrics(op.endswith("-enable"))
             elif op == "unbound-logging-set" and len(params) == 2 and params[0] in LOG_OPTIONS and params[1] in ("yes", "no"):

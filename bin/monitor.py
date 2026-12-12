@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Collect one sample per second, with no overlapping workers or catch-up bursts."""
+"""Collect one live sample per second, with no overlapping workers or catch-up bursts."""
 import subprocess
 import time
 

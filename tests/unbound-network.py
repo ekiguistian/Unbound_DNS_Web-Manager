@@ -114,6 +114,32 @@ class NetworkConfigTest(unittest.TestCase):
                 self.assertEqual(apply.call_args.kwargs,
                                  dict(reload=status == "active", restart=kind == "interface", after=manage.record_config))
 
+
+class EncryptedDnsConfigTest(unittest.TestCase):
+    def test_disabling_managed_dot_listener_keeps_tls_material_and_applies_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "unbound.conf"
+            old = ('server:\n'
+                   '    interface: "192.0.2.10@853"  # Unbound Web Manager encrypted DNS\n'
+                   '    tls-port: 853\n'
+                   '    tls-service-pem: "/etc/unbound/cert.pem"\n'
+                   '    tls-service-key: "/etc/unbound/key.pem"\n').encode()
+            path.write_bytes(old)
+            directives = [{"key": "interface", "value": '"192.0.2.10@853"', "path": path.resolve(), "line": 2}]
+            request = json.dumps({"interface": "192.0.2.10", "port": "853", "certificate": "", "key": ""}).encode()
+            with patch.object(manage, "trusted_config_path", return_value=path), \
+                 patch.object(manage, "encrypted_config_directives", return_value=directives), \
+                 patch.object(manage, "encrypted_dns_state", return_value={"certificate": {}, "interfaces": []}), \
+                 patch.object(manage, "active", return_value="inactive"), \
+                 patch.object(manage, "apply_config") as apply, \
+                 patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(request))), \
+                 redirect_stdout(io.StringIO()):
+                manage.set_encrypted_dns("dot", "0")
+            saved = apply.call_args.args[3].decode()
+            self.assertNotIn('interface: "192.0.2.10@853"', saved)
+            self.assertIn('tls-service-pem: "/etc/unbound/cert.pem"', saved)
+            self.assertIn('tls-service-key: "/etc/unbound/key.pem"', saved)
+
     def test_apply_restores_original_after_service_or_database_failure(self):
         old = CONFIG.encode()
         data = CONFIG.replace("10.10.10.10@53", "10.10.10.11@53").encode()

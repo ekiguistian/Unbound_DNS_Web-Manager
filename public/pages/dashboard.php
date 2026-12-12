@@ -4,9 +4,9 @@ require_once __DIR__ . '/../../app/layout.php';
 require_admin();
 page_start('Pemantauan Unbound', true, 'dashboard');
 $groups = [
-    'Statistik DNS' => ['qps'=>'Laju kueri', 'cache_hit_ratio'=>'Rasio cache hit', 'recursion_avg_ms'=>'Latensi rekursi'],
-    'Sumber daya server' => ['cpu_percent'=>'CPU', 'memory_used_mb'=>'Memori terpakai', 'disk_used_gb'=>'Ruang disk terpakai'],
-    'Jaringan' => ['network'=>'Trafik jaringan'],
+    'DNS statistics' => ['qps'=>'Query rate', 'cache_hit_ratio'=>'Cache hit ratio', 'recursion_avg_ms'=>'Recursion latency'],
+    'Server resources' => ['cpu_percent'=>'CPU usage', 'memory_used_mb'=>'Memory used', 'disk_used_gb'=>'Disk space used'],
+    'Network' => ['network'=>'Network traffic'],
 ];
 ?>
 <div class="mb-4 flex justify-end">
@@ -16,7 +16,7 @@ $groups = [
 <div data-dashboard>
   <section class="panel host-strip"><div><strong id="host">Memuat informasi server…</strong><p id="system-info"></p></div>
     <div><span>Unbound</span><strong id="service">—</strong></div>
-    <div><span>Sampel terakhir · interval 1 detik</span><strong id="sample" role="status">Menunggu data</strong></div>
+    <div><span>Live window · last 30 seconds · refreshed every second</span><strong id="sample" role="status">Waiting for data</strong></div>
   </section>
   <?php foreach ($groups as $group => $charts): ?>
   <section class="monitor-section" aria-label="<?=e($group)?>">
@@ -27,7 +27,17 @@ $groups = [
       <div class="chart-heading"><h3><?=e($label)?></h3><?php if ($key === 'network'): ?>
         <select class="form-select" id="interface" aria-label="Interface jaringan"></select><?php endif; ?></div>
       <strong id="value-<?=e($key)?>">—</strong>
-      <div class="plot"><canvas id="chart-<?=e($key)?>" aria-label="<?=e($label)?> selama 10 menit terakhir" role="img"></canvas></div>
+      <?php if (in_array($key, ['cpu_percent', 'memory_used_mb'], true)): ?>
+      <div class="progress-track" role="progressbar" id="progress-<?=e($key)?>" aria-label="<?=e($label)?> percentage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span class="progress-fill" id="progress-fill-<?=e($key)?>"></span>
+      </div><p class="progress-caption" id="progress-label-<?=e($key)?>">Penggunaan —</p>
+      <?php endif; ?>
+      <div class="telemetry-visuals <?=in_array($key, ['cache_hit_ratio', 'cpu_percent', 'memory_used_mb', 'disk_used_gb'], true) ? 'with-pie' : ''?>">
+        <div class="plot"><canvas id="chart-<?=e($key)?>" aria-label="<?=e($label)?> · live trend, last 30 seconds" role="img"></canvas></div>
+        <?php if (in_array($key, ['cache_hit_ratio', 'cpu_percent', 'memory_used_mb', 'disk_used_gb'], true)): ?>
+        <div class="pie-plot"><canvas id="pie-<?=e($key)?>" aria-label="Composition · <?=e($label)?>" role="img"></canvas></div>
+        <?php endif; ?>
+      </div>
     </section>
   <?php endforeach; ?></div>
   </section>
@@ -35,7 +45,16 @@ $groups = [
   <section class="panel p-5 mt-5"><h2 class="font-semibold">Statistik server</h2><dl class="detail-grid">
   <?php foreach (['queries'=>'Total kueri','replies'=>'Total jawaban','load'=>'Beban rata-rata (1 / 5 / 15 menit)','uptime'=>'Waktu aktif Linux','types'=>'Tipe kueri','codes'=>'Kode respons'] as $id=>$label): ?>
     <div><dt><?=e($label)?></dt><dd id="detail-<?=e($id)?>">—</dd></div>
-  <?php endforeach; ?></dl></section>
+  <?php endforeach; ?></dl>
+    <div class="distribution-grid mt-5">
+      <article class="distribution-card"><h3>Tipe kueri</h3><div class="distribution-plot"><canvas id="pie-types" aria-label="Distribusi tipe kueri DNS" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Kode respons</h3><div class="distribution-plot"><canvas id="pie-codes" aria-label="Distribusi kode respons DNS" role="img"></canvas></div></article>
+    </div>
+    <div class="distribution-grid mt-4">
+      <article class="distribution-card"><h3>Total kueri dan jawaban · 10 menit</h3><div class="distribution-plot"><canvas id="chart-dns-totals" aria-label="Tren total kueri dan jawaban DNS" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Load average · 10 menit</h3><div class="distribution-plot"><canvas id="chart-load" aria-label="Tren load average satu, lima, dan lima belas menit" role="img"></canvas></div></article>
+    </div>
+  </section>
 </div>
 <?php page_end(); ?>
 

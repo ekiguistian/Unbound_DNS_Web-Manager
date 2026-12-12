@@ -170,6 +170,61 @@ function firewall_change(string $operation, array $input): void
     };
 }
 
+function firewall_ssh_ports(): array
+{
+    $result = CommandRunner::run(['/usr/bin/ss', '-H', '-ltnp'], 5);
+    if ($result['code'] !== 0) throw new RuntimeException('Port SSH aktif tidak dapat dideteksi. UFW tidak diaktifkan agar akses admin tetap aman.');
+    $ports = [];
+    foreach (explode("\n", $result['output']) as $line) {
+        if (!preg_match('/users:\(\("(?:sshd|dropbear)"/', $line)) continue;
+        $columns = preg_split('/\s+/', trim($line));
+        $endpoint = $columns[3] ?? '';
+        if (preg_match('/:(\d+)$/', $endpoint, $match) && (int)$match[1] > 0 && (int)$match[1] <= 65535) {
+            $ports[(int)$match[1]] = true;
+        }
+    }
+    if (!$ports) throw new RuntimeException('Tidak ada listener SSH aktif yang terdeteksi. UFW tidak diaktifkan agar akses admin tetap aman.');
+    return array_keys($ports);
+}
+
+function firewall_enable_baseline(): string
+{
+    $status = firewall_ufw('status');
+    if (str_starts_with($status, 'Status: active')) return "UFW sudah aktif.\n";
+
+    $sshPorts = firewall_ssh_ports();
+    $required = [];
+    foreach ($sshPorts as $port) $required[] = firewall_rule('allow', 'in', 'tcp', (string)$port, '');
+    foreach (['in', 'out'] as $direction) {
+        foreach (['443' => ['tcp'], '853' => ['tcp'], '53' => ['tcp', 'udp']] as $port => $protocols) {
+            foreach ($protocols as $protocol) $required[] = firewall_rule('allow', $direction, $protocol, $port, '');
+        }
+    }
+    // NTP needs outbound UDP 123 for the Asia/Jakarta clock to stay synchronized.
+    $required[] = firewall_rule('allow', 'out', 'udp', '123', '');
+    $required[] = firewall_rule('allow', 'in', 'icmp', '', '');
+    $required[] = firewall_rule('allow', 'out', 'icmp', '', '');
+
+    $existing = array_column(firewall_rules(), 'rule');
+    foreach ($required as $rule) {
+        if (!in_array($rule, $existing, true)) apply_rule($rule, false, 'Unbound Web Manager baseline');
+    }
+    firewall_ufw('default', 'deny', 'incoming');
+    firewall_ufw('default', 'deny', 'outgoing');
+    firewall_ufw('default', 'deny', 'routed');
+    try {
+        $output = firewall_ufw('--force', 'enable');
+        if (!str_starts_with(firewall_ufw('status'), 'Status: active')) {
+            throw new RuntimeException('UFW tidak melaporkan status aktif setelah konfigurasi.');
+        }
+        return $output . "\nAturan baseline diterapkan. SSH diizinkan pada port " . implode(', ', $sshPorts)
+            . '; TCP/UDP 53, TCP 443/853, UDP 123 untuk NTP, dan ICMP masuk/keluar diizinkan. Arah masuk, keluar, dan routed lainnya ditolak.';
+    } catch (Throwable $error) {
+        try { firewall_ufw('--force', 'disable'); } catch (Throwable) { }
+        throw new RuntimeException('UFW gagal diaktifkan dan dinonaktifkan kembali agar tidak menerapkan firewall parsial. ' . $error->getMessage());
+    }
+}
+
 try {
     $operation = $argv[1] ?? '';
     $input = array_slice($argv, 2);
@@ -188,7 +243,9 @@ try {
             ['active' => str_starts_with($status, 'Status: active'), 'rules' => array_values(firewall_rules()), 'status' => $status],
             JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE
         );
-    } elseif (in_array($operation, ['enable', 'disable','reload'], true)) {
+    } elseif ($operation === 'enable') {
+        echo firewall_enable_baseline(), PHP_EOL;
+    } elseif (in_array($operation, ['disable','reload'], true)) {
         echo firewall_ufw('--force', $operation), PHP_EOL;
     } else {
         firewall_change($operation, $input);

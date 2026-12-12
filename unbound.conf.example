@@ -86,7 +86,8 @@ server:
 
     # MODULE CONFIG
     module-config: "validator iterator"
-    val-permissive-mode: yes
+    # DNSSEC validation remains strict; bogus signed answers are rejected.
+    val-permissive-mode: no
 
 # FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep UDP/NAT)
 forward-zone:
@@ -96,6 +97,8 @@ forward-zone:
     forward-addr: 8.8.8.8@853#dns.google
     forward-addr: 1.0.0.1@853#cloudflare-dns.com
     forward-addr: 8.8.4.4@853#dns.google
+    forward-addr: 208.67.222.222@853#dns.opendns.com
+    forward-addr: 208.67.220.220@853#dns.opendns.com
 
 # REMOTE CONTROL
 remote-control:

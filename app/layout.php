@@ -9,78 +9,80 @@ function page_start(string $title, bool $admin = false, string $view = ''): void
     $csrfMeta = admin_logged_in() ? '<meta name="csrf-token" content="' . e(csrf_token()) . '">' : '';
     $cssVersion = (string)(@filemtime(__DIR__ . '/../public/assets/app.css') ?: 1);
     $themeVersion = (string)(@filemtime(__DIR__ . '/../public/assets/theme.js') ?: 1);
+    $i18nVersion = (string)(@filemtime(__DIR__ . '/../public/assets/i18n.js') ?: 1);
     $bodyClass = $view === 'login' ? 'login-page' : '';
     echo <<<HTML
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   $csrfMeta
   <title>$fullTitle</title>
   <script src="/assets/theme.js?v=$themeVersion"></script>
+  <script src="/assets/i18n.js?v=$i18nVersion" defer></script>
   <link rel="stylesheet" href="/assets/utilities.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+  <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css">
   <script src="/assets/chart.umd.js"></script>
   <link rel="stylesheet" href="/assets/app.css?v=$cssVersion">
 </head>
 <body class="min-h-screen antialiased $bodyClass">
-<div class="site-frame">
+<div class="app-frame">
+<a class="skip-link" href="#main-content">Lewati navigasi</a>
 HTML;
     if ($admin) {
-        echo '<nav class="floating-nav panel" aria-label="Navigasi admin">';
         $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
         $path = str_starts_with((string)$path, '/admin/') ? '/settings/' . substr($path, 7) : $path;
-        $unboundLinks = [
-            ['/settings/unbound', 'Kontrol & file'],
-            ['/settings/unbound-dot', 'DoT'],
-            ['/settings/unbound-doh', 'DoH'],
-            ['/settings/unbound-log', 'Log langsung'],
-            ['/settings/blocklists', 'Blocklist & Whitelist'],
-            ['/settings/cron', 'Jadwal'],
-            ['/settings/dnsperf', 'Uji DNS'],
-            ['/settings/domains', 'Domain uji'],
+        $groups = [
+            ['Monitoring', [['/', 'Dashboard', 'fa-chart-pie']]],
+            ['DNS Resolver', [
+                ['/settings/unbound', 'Kontrol & konfigurasi', 'fa-server'],
+                ['/settings/unbound-config', 'Generator konfigurasi', 'fa-wand-magic-sparkles'],
+                ['/settings/last-30-days', 'Last 30 Days', 'fa-chart-area'],
+                ['/settings/unbound-dot', 'Listener DoT', 'fa-lock'],
+                ['/settings/unbound-log', 'Log langsung', 'fa-file-lines'],
+                ['/settings/blocklists', 'Blocklist', 'fa-shield-halved'],
+                ['/settings/cron', 'Jadwal', 'fa-clock'],
+                ['/settings/dnsperf', 'Uji DNS', 'fa-gauge-high'],
+                ['/settings/domains', 'Domain uji', 'fa-list'],
+            ]],
+            ['Administrasi', [
+                ['/settings/zabbix', 'Zabbix Agent', 'fa-chart-line'],
+                ['/settings/firewall', 'Firewall', 'fa-fire'],
+                ['/settings/update', 'Pembaruan', 'fa-cloud-arrow-down'],
+                ['/settings/account', 'Akun', 'fa-user-gear'],
+            ]],
         ];
-        $unboundSection = in_array($path, array_column($unboundLinks, 0), true);
-        $links = [
-            ['/', 'Monitor', 'fa-wave-square', $path === '/'],
-            ['/settings/unbound', 'Unbound', 'fa-server', $unboundSection],
-            ['/settings/zabbix', 'Zabbix Agent', 'fa-chart-line', $path === '/settings/zabbix'],
-            ['/settings/firewall', 'Firewall', 'fa-fire', $path === '/settings/firewall'],
-            ['/settings/update', 'Pembaruan', 'fa-cloud-arrow-down', $path === '/settings/update'],
-            ['/settings/account', 'Akun', 'fa-user-gear', $path === '/settings/account'],
-        ];
-        foreach ($links as [$href, $label, $icon, $active]) {
-            $classes = $active ? 'nav-link nav-active' : 'nav-link';
-            $current = $path === $href ? ' aria-current="page"' : ($active ? ' aria-current="location"' : '');
-            echo '<a class="' . $classes . '" href="' . e($href) . '"' . $current . '><i class="fa-solid ' . e($icon) . '" aria-hidden="true"></i><span>' . e($label) . '</span></a>';
+        echo '<aside class="app-sidebar" id="app-sidebar"><a class="sidebar-brand" href="/"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span><span><strong>Unbound</strong><small>WEB MANAGER</small></span></a><nav class="sidebar-nav" aria-label="Navigasi admin">';
+        foreach ($groups as [$groupTitle, $items]) {
+            echo '<div class="sidebar-group"><p class="sidebar-group-title">' . e($groupTitle) . '</p>';
+            foreach ($items as [$href, $label, $icon]) {
+                $active = $href === '/' ? $path === '/' : ($path === $href || str_starts_with($path, $href . '/'));
+                $classes = $active ? 'nav-link nav-active' : 'nav-link';
+                echo '<a class="' . $classes . '" href="' . e($href) . '"' . ($active ? ' aria-current="page"' : '') . '><i class="fa-solid ' . e($icon) . '" aria-hidden="true"></i><span>' . e($label) . '</span></a>';
+            }
+            echo '</div>';
         }
-        echo '<form method="post" action="/logout"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
-        echo '<button type="submit" class="nav-link"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>Keluar</button></form></nav>';
+        echo '</nav><div class="sidebar-bottom"><div class="sidebar-time"><i class="fa-solid fa-clock" aria-hidden="true"></i><span><strong>System time</strong><small>Asia/Jakarta · UTC+7</small></span></div><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"><button type="submit" class="nav-link"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Keluar</span></button></form></div></aside><button class="sidebar-backdrop" type="button" data-sidebar-close aria-label="Tutup menu"></button>';
     }
-    $mainClass = $view === 'dashboard' ? 'monitor-page' : ($view === 'login' ? 'login-main' : 'max-w-7xl');
-    echo '<main class="mx-auto w-full px-5 py-8 sm:px-8 ' . $mainClass . '">';
-    echo '<header class="page-heading"><div>';
+    echo '<div class="app-main-shell"><header class="app-topbar"><div class="topbar-start">';
+    if ($admin) echo '<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="Buka navigasi"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>';
     if ($view === 'login') {
-        echo '<span class="login-brand"><i class="fa-solid fa-server" aria-hidden="true"></i> Unbound Web Manager</span>';
+        echo '<span class="login-brand"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span>Unbound Web Manager</span>';
     } else {
-        echo '<h1>' . e($title) . '</h1>';
+        echo '<span class="topbar-caption">DNS INFRASTRUCTURE</span>';
     }
-    echo '</div><label class="theme-picker"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><span>Tema</span><select data-theme-picker aria-label="Tema tampilan"><option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option></select></label></header>';
-    if ($admin && $unboundSection) {
-        echo '<nav class="mb-5 flex flex-wrap gap-2" aria-label="Pengaturan Unbound">';
-        foreach ($unboundLinks as [$href, $label]) {
-            $current = $path === $href ? ' aria-current="page"' : '';
-            echo '<a class="nav-link' . ($current !== '' ? ' nav-active' : '') . '" href="' . e($href) . '"' . $current . '>' . e($label) . '</a>';
-        }
-        echo '</nav>';
-    }
+    echo '</div><div class="topbar-end"><span class="timezone-pill"><i class="fa-solid fa-clock" aria-hidden="true"></i><span>WIB <b>UTC+7</b></span><time data-local-clock datetime="' . e(date(DATE_ATOM)) . '">' . e(date('d M Y H:i:s')) . '</time></span><label class="language-picker"><i class="fa-solid fa-language" aria-hidden="true"></i><select data-language-picker aria-label="Language"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></label><label class="theme-picker"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><select data-theme-picker aria-label="Tema tampilan"><option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option></select></label></div></header>';
+    $mainClass = $view === 'dashboard' ? 'monitor-page' : ($view === 'login' ? 'login-main' : 'max-w-7xl');
+    echo '<main id="main-content" class="app-content mx-auto w-full ' . $mainClass . '"><header class="page-heading"><div><p class="page-eyebrow">' . ($view === 'login' ? 'SECURE ADMINISTRATION' : 'UNBOUND WEB MANAGER') . '</p>';
+    if ($view !== 'login') echo '<h1>' . e($title) . '</h1>';
+    echo '</div></header>';
 }
 
 function page_end(): void
 {
     $jsVersion = (string)(@filemtime(__DIR__ . '/../public/assets/app.js') ?: 1);
-    echo '</main><footer class="site-footer">Created With Love By Eki Guistian - IT Magang</footer></div>';
+    echo '</main><footer class="site-footer">Created With Love By Eki Guistian · Asia/Jakarta (UTC+7)</footer></div></div>';
     echo '<script src="/assets/app.js?v=' . e($jsVersion) . '" defer></script></body></html>';
 }
 

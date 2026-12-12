@@ -1,13 +1,11 @@
 <?php
 declare(strict_types=1);
 
-$protocol = ($encryptedDnsProtocol ?? '') === 'doh' ? 'doh' : 'dot';
-$label = $protocol === 'doh' ? 'DoH' : 'DoT';
-$defaultPort = $protocol === 'doh' ? '443' : '853';
-$guideUrl = $protocol === 'doh'
-    ? 'https://unbound.docs.nlnetlabs.nl/en/latest/topics/privacy/dns-over-https.html'
-    : 'https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html';
-$guideLabel = $protocol === 'doh' ? 'Panduan resmi DoH Unbound' : 'Referensi resmi opsi TLS Unbound';
+$protocol = 'dot';
+$label = 'DoT';
+$defaultPort = '853';
+$guideUrl = 'https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html';
+$guideLabel = 'Referensi resmi opsi TLS Unbound';
 
 $result = manage(['encrypted-dns-state'], null, 12);
 $state = $result['code'] === 0 ? json_decode($result['output'], true) : null;
@@ -31,16 +29,16 @@ if (!is_array($state)) {
         <?php $badge(!empty($listener['enabled']), 'Aktif di konfigurasi', 'Nonaktif'); ?>
         <?php $badge($certOk, 'Sertifikat siap', 'Sertifikat belum aktif'); ?>
       </div>
-      <p class="text-sm">Port <?=e((string)($listener['port'] ?? $defaultPort))?> · <?= $protocol === 'dot' ? 'DNS-over-TLS melalui TCP.' : 'DNS-over-HTTPS melalui HTTP/2; endpoint bawaan /dns-query.' ?></p>
+      <p class="text-sm">Port <?=e((string)($listener['port'] ?? $defaultPort))?> · DNS-over-TLS melalui TCP.</p>
       <?php if (!empty($listener['listeners'])): ?>
         <p class="text-sm">Interface terkonfigurasi: <?php foreach ($listener['listeners'] as $i => $address): ?><?= $i ? ' · ' : '' ?><code><?=e($address)?></code><?php endforeach; ?></p>
       <?php else: ?><p class="text-sm">Belum ada interface untuk layanan ini.</p><?php endif; ?>
       <?php if (!empty($listener['enabled']) && !$serviceActive): ?><p class="text-sm">Listener tersimpan di konfigurasi dan akan aktif saat Unbound dijalankan.</p><?php endif; ?>
       <p class="text-sm">Sertifikat diperiksa kepercayaan CA sistem, tanggal berlaku, dan kecocokan private key.</p>
       <?php if ($certificate['message'] ?? ''): ?><p class="text-sm" role="status"><?=e($certificate['message'])?></p><?php endif; ?>
+      <?php if (!empty($certificate['valid']) && empty($certificate['trusted'])): ?><p class="text-sm text-amber-300">Sertifikat dibuat lokal dan tidak otomatis dipercaya browser atau klien DNS. Pasang sertifikat ini sebagai trust anchor di setiap klien sebelum digunakan.</p><?php endif; ?>
       <?php if (!empty($certificate['expires'])): ?><p class="text-sm">Berlaku sampai <code><?=e($certificate['expires'])?></code></p><?php endif; ?>
-      <?php if (empty($state['tls_supported'])): ?><p class="text-sm text-amber-300">Binary Unbound di sistem tidak melaporkan dukungan TLS. DoT dan DoH tidak dapat diaktifkan.</p>
-      <?php elseif ($protocol === 'doh' && empty($state['doh_supported'])): ?><p class="text-sm text-amber-300">Binary Unbound tidak melaporkan dukungan libnghttp2. DoH memerlukan library tersebut dan binary Unbound yang dibangun dengan dukungan nghttp2.</p><?php endif; ?>
+      <?php if (empty($state['tls_supported'])): ?><p class="text-sm text-amber-300">Binary Unbound di sistem tidak melaporkan dukungan TLS. DoT tidak dapat diaktifkan.</p><?php endif; ?>
       <p class="text-sm">Interface IP aktif: <?php if (!$interfaces): ?>tidak ada IP aktif selain loopback.<?php else: ?>
         <?php foreach ($interfaces as $i => $item): ?><?= $i ? ' · ' : '' ?><code><?=e($item['name'])?> (<?=e($item['ip'])?>)</code><?php endforeach; ?>
       <?php endif; ?></p>
@@ -51,20 +49,22 @@ if (!is_array($state)) {
       <ol class="ml-5 list-decimal space-y-2 pt-3 text-sm">
         <li>Gunakan nama DNS untuk resolver yang mengarah ke alamat IP server. Sertifikat harus dipercaya klien, masih berlaku, memiliki SAN untuk nama tersebut, dan cocok dengan private key.</li>
         <li>Pilih interface IP yang dapat dijangkau klien. Pastikan port <?=e($defaultPort)?> tersedia, dibuka di firewall/router, dan aturan <code>access-control</code> Unbound mengizinkan subnet klien yang dimaksud.</li>
-        <?php if ($protocol === 'dot'): ?>
-          <li>DoT memakai TCP, port bawaan 853. Pastikan klien menggunakan nama DNS sertifikat dan port yang sama.</li>
-        <?php else: ?>
-          <li>DoH memerlukan TLS, HTTP/2, serta binary Unbound yang dibangun dengan libnghttp2. Port bawaan 443 mungkin sudah dipakai Nginx pada IP yang sama; pilih port lain jika perlu.</li>
-        <?php endif; ?>
+        <li>DoT memakai TCP, port bawaan 853. Pastikan klien menggunakan nama DNS sertifikat dan port yang sama.</li>
         <li>Aktivasi me-restart Unbound jika layanan sedang berjalan. Setelah itu, uji koneksi dari klien dan periksa status/log Unbound.</li>
       </ol>
-      <p class="pt-2 text-sm"><a class="text-cyan-300 underline" href="<?=e($guideUrl)?>" target="_blank" rel="noopener noreferrer"><?=e($guideLabel)?></a>
-        <?php if ($protocol === 'dot'): ?> · <a class="text-cyan-300 underline" href="https://unbound.docs.nlnetlabs.nl/en/latest/topics/privacy/dns-over-https.html" target="_blank" rel="noopener noreferrer">Penjelasan DoT dan DoH dari Unbound</a><?php endif; ?>
-      </p>
+      <p class="pt-2 text-sm"><a class="text-cyan-300 underline" href="<?=e($guideUrl)?>" target="_blank" rel="noopener noreferrer"><?=e($guideLabel)?></a></p>
     </details>
 
     <section class="panel p-5 mb-5 space-y-4">
       <h2 class="font-semibold">Toggle <?=e($label)?></h2>
+      <form class="space-y-3" data-api="encrypted-dns-certificate" data-reload="false">
+        <label class="block text-sm">Nama domain sertifikat
+          <input class="form-input font-mono" name="domain" maxlength="253" placeholder="dns.example.com" pattern="(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))+" required spellcheck="false">
+        </label>
+        <p class="text-xs text-slate-400">Buat sertifikat lokal berlaku 397 hari di <code>/etc/unbound/unbound-web-tls</code>. Klien harus mempercayai sertifikat ini secara manual.</p>
+        <button class="btn-secondary" type="submit">Buat sertifikat</button>
+        <p data-result role="status" class="break-words"></p>
+      </form>
       <form class="space-y-3" data-api="encrypted-dns-toggle" data-confirm="<?=!empty($listener['enabled']) ? 'Nonaktifkan ' . $label . ' dan mulai ulang Unbound jika sedang aktif?' : 'Aktifkan ' . $label . ' pada interface dan sertifikat yang dipilih? Unbound akan dimulai ulang jika sedang aktif.'?>">
         <input type="hidden" name="protocol" value="<?=e($protocol)?>">
         <input type="hidden" name="enabled" value="<?=!empty($listener['enabled']) ? '0' : '1'?>">
@@ -84,8 +84,8 @@ if (!is_array($state)) {
         <label class="block text-sm">Path private key
           <input class="form-input font-mono" name="key" value="<?=e((string)($certificate['key'] ?? ''))?>" maxlength="512" placeholder="/etc/letsencrypt/live/dns.example.com/privkey.pem" spellcheck="false">
         </label>
-        <p class="text-xs text-slate-400">Gunakan sertifikat fullchain DNS yang dipercaya klien. Path harus berada di /etc/unbound, /etc/letsencrypt, atau /etc/ssl dan file dikelola root. Sertifikat dan key yang sama dipakai bersama jika DoT dan DoH sama-sama aktif.</p>
-        <?php $buttonDisabled = empty($listener['enabled']) && (!$interfaces || empty($state['tls_supported']) || ($protocol === 'doh' && empty($state['doh_supported']))); ?>
+        <p class="text-xs text-slate-400">Gunakan sertifikat fullchain DNS yang dipercaya klien. Path harus berada di /etc/unbound, /etc/letsencrypt, atau /etc/ssl dan file dikelola root.</p>
+        <?php $buttonDisabled = empty($listener['enabled']) && (!$interfaces || empty($state['tls_supported'])); ?>
         <button class="btn-primary" type="submit" <?=$buttonDisabled ? 'disabled' : ''?>><?=!empty($listener['enabled']) ? 'Nonaktifkan ' : 'Aktifkan '?><?=e($label)?></button>
         <p data-result role="status"></p>
       </form>
