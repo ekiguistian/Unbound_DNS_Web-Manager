@@ -179,6 +179,10 @@ Hasil konversi ada di `/var/lib/unbound-web-filters/`. Log ada di `/var/log/unbo
 
 [Dukung Eki melalui Saweria](https://saweria.co/ekiguistian)
 
+<a href="https://saweria.co/ekiguistian">
+  <img src="./ekiguistian.png" alt="QR Saweria Eki Guistian" width="320" />
+</a>
+
 ## Distribusi dan pengembangan
 
 - Baca panduan pengembangan dan cara mengirim perubahan. [CONTRIBUTING.md](CONTRIBUTING.md)
