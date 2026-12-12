@@ -10,7 +10,7 @@ $groups = [
 ];
 ?>
 <div class="mb-4 flex justify-end">
-  <a class="btn-secondary" href="https://app.midtrans.com/payment-links/b45ec2c9-80f7-4dd8-b2e9-e18d430d192e-7l5NTR4t"
+  <a class="btn-secondary" href="https://saweria.co/ekiguistian"
     target="_blank" rel="noopener noreferrer">Support me</a>
 </div>
 <div data-dashboard>
