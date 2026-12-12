@@ -121,7 +121,8 @@ def install(commit, version):
         if installer.is_symlink() or not installer.is_file():
             raise ValueError("update.sh tidak ditemukan di commit yang dipilih.")
         publish("installing", commit, "Menjalankan update.sh. Panel dapat terputus sebentar.", version)
-        environment = {"PATH": GIT_ENV["PATH"], "HOME": "/root", "UNBOUND_WEB_QUIET_CREDENTIALS": "1"}
+        environment = {"PATH": GIT_ENV["PATH"], "HOME": "/root", "UNBOUND_WEB_QUIET_CREDENTIALS": "1",
+                       "UNBOUND_WEB_VERIFIED_CHECKOUT": "1"}
         subprocess.run(["/usr/bin/bash", installer], cwd=source, env=environment, check=True, timeout=1800)
         installed = read_status()
         if installed["installed"] != commit or installed["installed_version"] != version:

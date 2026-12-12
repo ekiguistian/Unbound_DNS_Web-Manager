@@ -26,11 +26,48 @@ conf=/etc/unbound-web
 mode=${1:-install}
 fresh_panel_install=0
 [[ $# = 0 || ( $# = 1 && $mode = --update ) ]] || die 'Gunakan install.sh untuk pemasangan atau update.sh untuk pembaruan.'
+if [[ $mode = install && -e $conf/.env && ! -s $conf/.env ]]; then
+    die "$conf/.env ada tetapi kosong. Pulihkan file konfigurasi dari backup sebelum menjalankan installer."
+fi
+if [[ $mode = install && -s $conf/.env ]]; then
+    mode=--update
+    step 'Existing installation detected; using backup-first repair mode'
+fi
+if [[ $mode = install && ( -d $dest/app || -f $conf/installed-commit ) ]]; then
+    die 'File aplikasi lama ditemukan tanpa konfigurasi runtime. Pulihkan /etc/unbound-web/.env dari backup; installer berhenti agar tidak memutus database lama.'
+fi
 if [[ $mode = --update && ! -s $conf/.env ]]; then
     die 'Panel belum terpasang. Jalankan sudo bash install.sh untuk pemasangan awal.'
 fi
 [[ $src != "$dest" ]] || die 'Jalankan installer dari checkout proyek.'
-for file in app/bootstrap.php app/functions.php app/filters.php app/domains.php app/accounts.php app/smtp.php bin/manage.py bin/monitor.py bin/worker.php bin/seed-domains.php bin/seed-filters.php bin/seed-account.php bin/send-otp.py bin/record-config.php bin/release-store.php bin/update.py bin/zabbix-metrics.py database/schema.sql public/index.php src/dnsperf-domains.txt; do
+for path in /opt /opt/www "$dest"; do
+    [[ ! -L $path ]] || die "Direktori aplikasi tidak boleh berupa symlink: $path"
+    if [[ -e $path ]]; then
+        [[ -d $path && $(stat -c %u "$path") = 0 ]] || die "Direktori aplikasi harus berupa direktori milik root: $path"
+        path_mode=$(stat -c %a "$path")
+        (( (8#$path_mode & 0022) == 0 )) || die "Direktori aplikasi tidak boleh dapat ditulis grup/publik: $path"
+    fi
+done
+for folder in app bin database public src share; do
+    [[ ! -L $dest/$folder ]] || die "Folder aplikasi tidak boleh berupa symlink: $dest/$folder"
+done
+required_files=(
+    app/bootstrap.php app/CommandRunner.php app/functions.php app/domains.php app/accounts.php app/filters.php app/smtp.php app/layout.php
+    app/service-editor.php app/resolver-controls.php app/unbound-network.php app/encrypted-dns.php app/zabbix-install.php app/zabbix-metrics.php
+    bin/manage.py bin/monitor.py bin/worker.php bin/firewall.php bin/icmp.php bin/blocklist-sync.php bin/dnsperf-run.php
+    bin/seed-domains.php bin/seed-filters.php bin/seed-account.php bin/send-otp.py bin/record-config.php bin/release-store.php
+    bin/update.py bin/zabbix-metrics.py database/schema.sql unbound.conf.example update.sh src/dnsperf-domains.txt
+    public/index.php public/login.php public/logout.php public/forgot-password.php public/pages/dashboard.php
+    public/admin/index.php public/admin/unbound.php public/admin/unbound-config.php public/admin/unbound-dot.php
+    public/admin/unbound-log.php public/admin/blocklists.php public/admin/cron.php public/admin/dnsperf.php
+    public/admin/domains.php public/admin/last-30-days.php public/admin/firewall.php public/admin/account.php
+    public/admin/update.php public/admin/zabbix.php public/api/action.php public/api/status.php public/api/stream.php
+    public/api/monitoring-history.php public/assets/app.css public/assets/app.js public/assets/theme.js public/assets/i18n.js
+    public/assets/utilities.css public/assets/chart.umd.js public/assets/THIRD-PARTY.txt
+    public/assets/fontawesome/LICENSE.txt public/assets/fontawesome/css/solid.min.css
+    public/assets/fontawesome/webfonts/fa-solid-900.woff2
+)
+for file in "${required_files[@]}"; do
     [[ -f $src/$file ]] || die "Source proyek tidak lengkap. File $file tidak ditemukan. Clone repositori sebelum menjalankan installer."
 done
 exec 9>/run/unbound-web-install.lock
@@ -42,24 +79,66 @@ update_backup_ready=0
 finish_install() {
     local result=$?
     if [[ $mode = --update && $update_backup_ready = 1 && $result != 0 ]]; then
+        local rollback_failed=0
         printf 'Pembaruan gagal; memulihkan aplikasi, konfigurasi, dan database dari %s\n' "$update_backup_dir" >&2
         if [[ -f $update_backup_dir/application.tar ]]; then
             # rsync --delete may have added files that did not exist in the snapshot.
             # Clear only the fixed application directories captured above, then restore them.
             for folder in app bin database public src share; do
-                rm -rf -- "$dest/$folder" || result=1
+                if ! rm -rf -- "$dest/$folder"; then
+                    printf 'ERROR Rollback gagal menghapus %s/%s\n' "$dest" "$folder" >&2
+                    rollback_failed=1
+                fi
             done
-            tar -xpf "$update_backup_dir/application.tar" -C / || result=1
+            if ! tar -xpf "$update_backup_dir/application.tar" -C /; then
+                printf 'ERROR Rollback gagal memulihkan application.tar\n' >&2
+                rollback_failed=1
+            fi
+        fi
+        if [[ -f $update_backup_dir/system-config.paths ]]; then
+            for path in "${system_paths[@]}"; do
+                [[ -n $path ]] || continue
+                if ! grep -Fxq -- "$path" "$update_backup_dir/system-config.paths"; then
+                    target=/$path
+                    if [[ -L $target || -f $target ]]; then
+                        if ! rm -f -- "$target"; then
+                            printf 'ERROR Rollback gagal menghapus file baru %s\n' "$target" >&2
+                            rollback_failed=1
+                        fi
+                    elif [[ -d $target ]]; then
+                        rmdir -- "$target" 2>/dev/null || true
+                    fi
+                fi
+            done
         fi
         if [[ -f $update_backup_dir/system-config.tar ]]; then
-            tar -xpf "$update_backup_dir/system-config.tar" -C / || result=1
+            if ! tar -xpf "$update_backup_dir/system-config.tar" -C /; then
+                printf 'ERROR Rollback gagal memulihkan system-config.tar\n' >&2
+                rollback_failed=1
+            fi
         fi
         if [[ -n $update_database && -f $update_backup_dir/database.sql ]]; then
-            mysql --protocol=socket --user=root "$update_database" < "$update_backup_dir/database.sql" || result=1
+            if ! mysql --protocol=socket --user=root "$update_database" < "$update_backup_dir/database.sql"; then
+                printf 'ERROR Rollback gagal memulihkan database %s\n' "$update_database" >&2
+                rollback_failed=1
+            fi
         fi
-        systemctl daemon-reload || true
-        for unit in mysql unbound php8.4-fpm nginx unbound-web-monitor; do systemctl restart "$unit" >/dev/null 2>&1 || true; done
-        printf 'Rollback selesai. Salinan lengkap tetap tersedia di %s\n' "$update_backup_dir" >&2
+        if ! systemctl daemon-reload; then
+            printf 'ERROR Rollback gagal memuat ulang konfigurasi systemd.\n' >&2
+            rollback_failed=1
+        fi
+        for unit in mysql unbound php8.4-fpm nginx unbound-web-monitor; do
+            if systemctl cat "$unit" >/dev/null 2>&1 && ! systemctl restart "$unit" >/dev/null 2>&1; then
+                printf 'ERROR Rollback gagal memulai layanan %s.\n' "$unit" >&2
+                rollback_failed=1
+            fi
+        done
+        if ((rollback_failed)); then
+            printf 'ERROR Rollback belum lengkap. Cadangan untuk pemulihan manual: %s\n' "$update_backup_dir" >&2
+            result=1
+        else
+            printf 'Rollback aplikasi, konfigurasi, dan database selesai. Cadangan tersedia di %s\n' "$update_backup_dir" >&2
+        fi
     fi
     [[ -z ${tmp:-} || ! -d $tmp ]] || rm -rf -- "$tmp"
     exit "$result"
@@ -75,16 +154,24 @@ if [[ $mode = --update ]]; then
     for path in opt/www/unbound-web/app opt/www/unbound-web/bin opt/www/unbound-web/database opt/www/unbound-web/public opt/www/unbound-web/src opt/www/unbound-web/share; do
         [[ -e /$path ]] && app_paths+=("$path")
     done
-    ((${#app_paths[@]})) || die 'Direktori aplikasi lama tidak ditemukan; rollback tidak dapat disiapkan.'
-    tar -cpf "$update_backup_dir/application.tar" --exclude='opt/www/unbound-web/.updates' -C / "${app_paths[@]}"
+    if ((${#app_paths[@]})); then
+        tar -cpf "$update_backup_dir/application.tar" --exclude='opt/www/unbound-web/.updates' -C / "${app_paths[@]}"
+    else
+        # A repair can recover a missing application tree; an empty archive still
+        # lets rollback remove only files created by this attempted installation.
+        tar -cf "$update_backup_dir/application.tar" --files-from /dev/null
+    fi
     chmod 0600 "$update_backup_dir/application.tar"
-    system_paths=(etc/unbound-web etc/unbound etc/nginx/sites-available/unbound-web etc/nginx/sites-enabled/unbound-web
+    system_paths=(etc/unbound-web etc/unbound etc/cron.d/unbound-web etc/cron.d/unbound-web-filters
+        usr/local/sbin/unbound-web-manage etc/nginx/sites-available/unbound-web etc/nginx/sites-enabled/unbound-web
         etc/php/8.4/fpm/pool.d/unbound-web.conf etc/php/8.4/fpm/service.d/unbound-web.conf
         etc/php/8.4/fpm/service.d etc/systemd/system/php8.4-fpm.service.d/unbound-web.conf
         etc/systemd/system/unbound-web-monitor.service etc/systemd/system/unbound-web-update.service
         etc/sudoers.d/unbound-web etc/ufw etc/localtime etc/timezone)
     present_paths=()
     for path in "${system_paths[@]}"; do [[ -e /$path || -L /$path ]] && present_paths+=("$path"); done
+    printf '%s\n' "${present_paths[@]}" > "$update_backup_dir/system-config.paths"
+    chmod 0600 "$update_backup_dir/system-config.paths"
     if ((${#present_paths[@]})); then
         tar -cpf "$update_backup_dir/system-config.tar" --exclude='etc/unbound/blocklist' -C / "${present_paths[@]}"
         chmod 0600 "$update_backup_dir/system-config.tar"
@@ -111,12 +198,12 @@ for package in "${php_packages[@]}"; do
         break
     fi
 done
-for package in "${php_packages[@]}" dnsperf libnghttp2-14 libnghttp2-dev; do
+for package in "${php_packages[@]}" dnsperf; do
     has_candidate "$package" || die "Paket $package belum tersedia. Periksa repository Ubuntu ${VERSION_CODENAME:-}, universe, dan PPA ondrej/php."
 done
 step 'Installing MySQL, PHP 8.4, Nginx, and panel dependencies'
 "${apt[@]}" install -y mysql-server mysql-client nginx unbound unbound-anchor ufw "${php_packages[@]}" \
-    openssl sudo cron curl rsync python3 dnsperf iproute2 git libnghttp2-14 libnghttp2-dev
+    openssl sudo cron curl rsync python3 dnsperf iproute2 git
 php8.4 -r 'exit(PHP_VERSION_ID >= 80400 && extension_loaded("pdo_mysql") && extension_loaded("openssl") && in_array("argon2id", password_algos(), true) ? 0 : 1);' || die 'PHP 8.4 membutuhkan pdo_mysql, OpenSSL, dan Argon2id.'
 
 step 'Setting Asia/Jakarta system time and enabling NTP'
@@ -125,23 +212,23 @@ if systemctl is-active --quiet chrony; then
     ntp_service=chrony
 elif systemctl is-active --quiet systemd-timesyncd; then
     ntp_service=systemd-timesyncd
-elif dpkg-query -W -f='${Status}' chrony 2>/dev/null | grep -q 'install ok installed'; then
-    systemctl enable --now chrony
-    ntp_service=chrony
 else
-    if ! dpkg-query -W -f='${Status}' systemd-timesyncd 2>/dev/null | grep -q 'install ok installed'; then
-        "${apt[@]}" install -y systemd-timesyncd
-    fi
-    systemctl enable --now systemd-timesyncd
-    ntp_service=systemd-timesyncd
+    ntp_service=chrony
+    has_candidate "$ntp_service" || die 'Paket NTP chrony belum tersedia. Periksa repository Ubuntu.'
+    "${apt[@]}" install -y "$ntp_service"
 fi
-systemctl enable "$ntp_service"
-if [[ $ntp_service = systemd-timesyncd ]]; then
-    timedatectl set-ntp true
+if ! systemctl enable --now "$ntp_service" || ! systemctl is-active --quiet "$ntp_service"; then
+    if [[ $ntp_service = chrony ]]; then
+        die 'Layanan NTP chrony gagal diaktifkan. Periksa journalctl -u chrony -n 50.'
+    fi
+    ntp_service=chrony
+    has_candidate "$ntp_service" || die 'Layanan timesyncd gagal dan paket fallback chrony tidak tersedia.'
+    "${apt[@]}" install -y "$ntp_service"
+    systemctl enable --now "$ntp_service" || die 'Layanan NTP chrony gagal diaktifkan. Periksa journalctl -u chrony -n 50.'
 fi
 [[ $(timedatectl show -p Timezone --value) = Asia/Jakarta ]] || die 'Timezone sistem gagal diatur ke Asia/Jakarta.'
-systemctl is-active --quiet "$ntp_service" || die "Layanan NTP $ntp_service belum aktif. Periksa journalctl -u $ntp_service -n 50."
-cli_success "Timezone Asia/Jakarta aktif; layanan NTP $ntp_service aktif. Sinkronisasi jam dapat memerlukan waktu."
+systemctl is-active --quiet "$ntp_service" || die "Daemon NTP $ntp_service belum aktif. Periksa journalctl -u $ntp_service -n 50."
+cli_success "Timezone Asia/Jakarta aktif; daemon NTP $ntp_service aktif. Sinkronisasi jam dapat memerlukan waktu."
 
 host=${WEB_HOST:-}
 if [[ -z $host && -s $conf/web-host ]]; then

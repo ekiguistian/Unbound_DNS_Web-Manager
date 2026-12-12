@@ -119,7 +119,7 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 
 ## Installer and updater
 
-- `install.sh` and `update.sh` must check prerequisites, refresh package indexes, and install missing required packages without prompting in unattended execution.
+- `install.sh` and `update.sh` must check prerequisites, refresh package indexes, and install missing required packages without prompting in unattended execution. Manual `update.sh` fetches and verifies the latest fixed `main` checkout before repair. Running `install.sh` on an existing panel must enter backup-first repair mode, preserve its database/account/configuration, and roll back on failure; do not silently factory-reset operator data.
 - Before an update changes app files, database schema, Unbound configuration, firewall, or system configuration, create a protected backup. If update/migration/health checks fail, attempt rollback of application, database, configuration, and service state; retain backups for diagnosis and report rollback failures clearly.
 - Keep update operations idempotent. Do not use blanket destructive cleanup or system-wide package upgrades that cannot be rolled back as part of this updater.
 - Validate installer shell syntax and application syntax after changes. Never claim production health checks passed unless run against the target Ubuntu services.

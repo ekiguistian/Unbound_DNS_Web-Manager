@@ -24,7 +24,7 @@ Aturan pengembangan dan spesifikasi produk: [AGENTS.md](AGENTS.md).
 
 ### Perilaku waktu dan DNSSEC
 
-Installer mengatur timezone sistem ke **Asia/Jakarta (WIB, UTC+7)** dan mengaktifkan layanan NTP yang tersedia (`chrony` atau `systemd-timesyncd`). Sinkronisasi jam dapat memerlukan waktu setelah layanan aktif. Pada pemasangan panel pertama, installer menyiapkan trust anchor dan mengaktifkan validasi DNSSEC ketat di Unbound. Pembaruan panel mempertahankan pilihan konfigurasi DNSSEC yang sudah ada.
+Installer mengatur timezone sistem ke **Asia/Jakarta (WIB, UTC+7)** dan mempertahankan layanan NTP yang sudah aktif (`chrony` atau `systemd-timesyncd`). Jika keduanya tidak aktif, installer mengaktifkan `chrony` dan memakai fallback bila provider utama gagal. Sinkronisasi jam dapat memerlukan waktu setelah daemon aktif. Menjalankan ulang `install.sh` pada panel yang sudah terpasang masuk ke mode perbaikan dengan backup dan rollback, sambil mempertahankan akun, database, serta konfigurasi operator. Pada pemasangan panel pertama, installer menyiapkan trust anchor dan mengaktifkan validasi DNSSEC ketat di Unbound. Pembaruan panel mempertahankan pilihan konfigurasi DNSSEC yang sudah ada.
 
 ### Siapkan Unbound (opsional sebelum instalasi panel)
 
@@ -68,7 +68,7 @@ Buka **Pembaruan → Cek pembaruan**, periksa versi dan hash, lalu pilih **Pasan
 
 ### Manual lewat terminal
 
-Jalankan dari folder repo dengan riwayat Git lengkap. jika belum lengkap lakukan `git pull --ff-only origin main` terlebih dahulu
+Perbarui checkout lokal, lalu jalankan `update.sh`. Script mengambil dan memverifikasi `main` terbaru sebelum memasang. Contoh:
 
 ```bash
 cd ~/Unbound_DNS_Web-Manager &&
@@ -77,7 +77,7 @@ git pull --ff-only origin main &&
 sudo bash ./update.sh
 ```
 
-Pembaruan membuat cadangan aplikasi, konfigurasi sistem, dan database sebelum migrasi. Jika pembaruan gagal, installer mencoba rollback dan menyimpan cadangan di `/var/backups/unbound-web/updates/`. Pembaruan berjalan tanpa meminta email. Bila migrasi meminta rotasi password, login dengan akun admin yang ada lalu tetapkan password baru dari menu **Akun**.
+Pembaruan membuat cadangan aplikasi, konfigurasi sistem, jadwal cron, helper root, dan database sebelum migrasi. Jika pembaruan gagal, installer memulihkan cadangan dan melaporkan setiap langkah rollback yang tidak berhasil; cadangan tetap disimpan di `/var/backups/unbound-web/updates/`. Pembaruan berjalan tanpa meminta email. Menjalankan ulang `install.sh` pada panel terpasang memakai mode perbaikan yang sama. Akun, database, dan konfigurasi operator tetap dipertahankan.
 
 ## Fitur
 
