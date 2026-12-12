@@ -402,13 +402,13 @@ if [[ $history_initialized = 0 ]]; then
     # Preserve recent historical samples on upgrades without repeatedly scanning them.
     "${mysql[@]}" "$db_name" <<'SQL'
 INSERT IGNORE INTO monitoring_history (recorded_at,cpu_percent,memory_used_mb,total_replies,total_queries,avg_qps)
-SELECT FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(m.recorded_at)/30)*30),m.cpu_percent,m.memory_used_mb,
+SELECT FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(m.recorded_at)/60)*60),m.cpu_percent,m.memory_used_mb,
        m.total_replies,m.total_queries,m.qps
 FROM metrics m
 INNER JOIN (
     SELECT MAX(id) AS id FROM metrics
     WHERE recorded_at >= NOW() - INTERVAL 30 DAY
-    GROUP BY FLOOR(UNIX_TIMESTAMP(recorded_at)/30)
+    GROUP BY FLOOR(UNIX_TIMESTAMP(recorded_at)/60)
 ) slots ON slots.id=m.id;
 SQL
 fi

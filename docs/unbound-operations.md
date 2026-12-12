@@ -2,7 +2,7 @@
 
 Panduan ini membantu memeriksa layanan, menerapkan konfigurasi dasar, dan mengaktifkan forwarding DoT. Langkah yang mengubah jaringan atau file konfigurasi perlu disesuaikan dengan server dan subnet klien.
 
-Worker mengumpulkan sampel live tiap detik; grafik live menampilkan maksimal 30 detik. Halaman **Last 30 Days** menyimpan CPU, memori, total query/reply, dan rata-rata QPS ke database tiap 30 detik selama 30 hari.
+Worker mengumpulkan sampel live tiap detik; grafik live menampilkan maksimal 30 detik. Halaman **Last 30 Days** menyimpan CPU, memori, total query/reply, dan rata-rata QPS ke MySQL sekali per menit dan menghapus data lebih lama dari rolling 30 hari. Sampel yang sudah tersimpan tetap ada setelah reboot atau server mati karena berada di database persisten; pengumpulan dilanjutkan oleh `unbound-web-monitor.service` setelah boot. Server yang mati tidak dapat menghasilkan sampel baru selama offline.
 
 ## Instalasi
 

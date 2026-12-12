@@ -94,7 +94,7 @@ Pembaruan membuat cadangan aplikasi, konfigurasi sistem, jadwal cron, helper roo
 | **Firewall** | Kelola rule, status, dan reload UFW. Tombol **Aktifkan/Terapkan baseline UFW** menambahkan allow incoming TCP 22, 443, 853 dan TCP/UDP 53, lalu menetapkan incoming deny, outgoing allow, routed deny. Tidak ada deteksi port SSH; rule dan kebijakan yang sudah ada selain kebijakan baseline tetap dipertahankan. |
 | **Akun** | Username dikunci ke `admin`. Login pertama dan migrasi akun lama meminta rotasi password; penggantian password dari sesi aktif tidak meminta password lama. Atur email dan SMTP pemulihan serta gunakan OTP untuk pemulihan password. |
 
-Menu **Last 30 Days** menyajikan riwayat CPU, memori, total query, total reply, dan rata-rata QPS. Database menyimpan sampel riwayat tiap 30 detik selama 30 hari; grafik menyajikan agregasi per 15 menit untuk menjaga respons tetap ringan. Bahasa default UI adalah English; gunakan pemilih bahasa di header untuk beralih ke Bahasa Indonesia.
+Menu **Last 30 Days** menyajikan riwayat CPU, memori, total query, total reply, dan rata-rata QPS. Worker menyimpan satu sampel ringkas per menit ke MySQL dengan retensi rolling 30 hari; grafik mengagregasi data per 15 menit agar respons tetap ringan. Data tersimpan tetap ada setelah reboot, lalu koleksi berlanjut saat layanan monitoring aktif kembali. Ketika server benar-benar mati, tidak ada sampel baru yang dapat diambil. Bahasa default UI adalah English; gunakan pemilih bahasa di header untuk beralih ke Bahasa Indonesia.
 
 Tema **Sistem** mengikuti OS. Pilih **Terang** atau **Gelap** untuk menyimpan pilihan di browser.
 

@@ -24,3 +24,20 @@ function unbound_stat_distribution(string $stats, string $kind): array
     }
     return $distribution;
 }
+
+function monitoring_history_slot(int $timestamp, int $intervalSeconds = 60): int
+{
+    if ($timestamp < 0 || $intervalSeconds < 1) {
+        throw new InvalidArgumentException('Timestamp harus non-negatif dan interval riwayat harus positif.');
+    }
+    return intdiv($timestamp, $intervalSeconds) * $intervalSeconds;
+}
+
+function monitoring_history_qps(bool $dnsAvailable, bool $hasPreviousSample, ?int $previousQueries, int $currentQueries, float $elapsedSeconds, ?float $sampleQps): ?float
+{
+    if (!$dnsAvailable) return null;
+    if (!$hasPreviousSample) return $sampleQps;
+    if ($elapsedSeconds <= 0 || $elapsedSeconds > 90 || $currentQueries < $previousQueries) return null;
+    if ($previousQueries === null) return $sampleQps;
+    return ($currentQueries - $previousQueries) / $elapsedSeconds;
+}

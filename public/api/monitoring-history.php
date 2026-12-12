@@ -7,7 +7,7 @@ session_write_close();
 
 try {
     // Return at most one aggregate point per 15 minutes (2,880 points for 30 days).
-    // The database retains raw 30-second samples; aggregation keeps charts and responses light.
+    // The database retains one-minute samples; aggregation keeps charts and responses light.
     $rows = db()->query('WITH buckets AS (
             SELECT FLOOR(UNIX_TIMESTAMP(recorded_at)/900)*900 AS bucket,
                 cpu_percent,memory_used_mb,total_replies,total_queries,avg_qps,
@@ -18,7 +18,7 @@ try {
             MAX(CASE WHEN newest=1 THEN total_replies END) AS total_replies,
             MAX(CASE WHEN newest=1 THEN total_queries END) AS total_queries,AVG(avg_qps) AS avg_qps
         FROM buckets GROUP BY bucket ORDER BY bucket ASC LIMIT 2880')->fetchAll();
-    json_response(['ok'=>true,'history'=>$rows,'now'=>time(),'retention_days'=>30,'sample_seconds'=>30]);
+    json_response(['ok'=>true,'history'=>$rows,'now'=>time(),'retention_days'=>30,'sample_seconds'=>60]);
 } catch (Throwable $error) {
     error_log('Unbound Web history: ' . $error->getMessage());
     json_response(['ok'=>false,'message'=>'Monitoring history is temporarily unavailable.'],503);

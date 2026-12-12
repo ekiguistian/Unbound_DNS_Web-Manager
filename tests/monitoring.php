@@ -15,3 +15,18 @@ if ($types !== ['A' => 20, 'AAAA' => 17, 'OTHER' => 5]
     exit(1);
 }
 echo "PASS: query type and response code counters, CRLF, invalid lines and empty samples\n";
+
+if (monitoring_history_slot(59) !== 0 || monitoring_history_slot(60) !== 60
+    || monitoring_history_slot(119) !== 60 || monitoring_history_slot(120) !== 120) {
+    fwrite(STDERR, "FAIL: one-minute history sample slots\n");
+    exit(1);
+}
+if (monitoring_history_qps(true, true, 600, 1200, 60, 10.0) !== 10.0
+    || monitoring_history_qps(true, true, 600, 1200, 180, 10.0) !== null
+    || monitoring_history_qps(true, true, 1200, 100, 60, null) !== null
+    || monitoring_history_qps(false, true, 600, 1200, 60, 10.0) !== null
+    || monitoring_history_qps(true, false, null, 100, 0, 3.5) !== 3.5) {
+    fwrite(STDERR, "FAIL: historical average QPS across normal, offline, and unavailable intervals\n");
+    exit(1);
+}
+echo "PASS: one-minute history slots and QPS gaps after downtime or counter reset\n";

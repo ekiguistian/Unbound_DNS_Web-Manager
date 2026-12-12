@@ -6,7 +6,7 @@ page_start('Last 30 Days', true);
 ?>
 <section data-monitoring-history class="space-y-5">
   <div class="panel flex flex-wrap items-center justify-between gap-3 p-5">
-    <div><h2 class="font-semibold">Monitoring history</h2><p class="mt-1 text-sm text-slate-400">Collected every 30 seconds · retained for 30 days · Asia/Jakarta (UTC+7)</p></div>
+    <div><h2 class="font-semibold">Monitoring history</h2><p class="mt-1 text-sm text-slate-400">Collected every minute · retained for 30 days · Asia/Jakarta (UTC+7)</p></div>
     <span class="state-label" data-history-state role="status">Loading history…</span>
   </div>
   <div class="history-chart-grid">

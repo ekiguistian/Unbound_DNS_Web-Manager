@@ -168,16 +168,20 @@ try {
         round($recursionMs, 4), $system['cpu_percent'] ?? 0, $system['load_1m'], $system['load_5m'], $system['load_15m'],
         $system['memory_used_mb'], $system['memory_total_mb'], $system['disk_used_gb'], $system['disk_total_gb'], $system['uptime_seconds'], json_encode($sample, JSON_THROW_ON_ERROR),
     ]);
-    // Keep only the requested long-term fields, one row per 30-second slot.
-    $historySlot = intdiv((int)$sample['collected_at'], 30) * 30;
+    // Keep compact long-term metrics in MySQL at most once per minute.
+    $historySlot = monitoring_history_slot((int)$sample['collected_at']);
     $lastHistory = $pdo->query('SELECT UNIX_TIMESTAMP(recorded_at) AS epoch,total_queries
         FROM monitoring_history ORDER BY recorded_at DESC LIMIT 1')->fetch();
     if (!$lastHistory || (int)$lastHistory['epoch'] < $historySlot) {
         $elapsedHistory = $lastHistory ? (float)$sample['collected_at'] - (int)$lastHistory['epoch'] : 0;
-        $historyQps = $sample['dns'] && $lastHistory && $lastHistory['total_queries'] !== null
-            && $queries >= (int)$lastHistory['total_queries'] && $elapsedHistory > 0
-            ? ($queries - (int)$lastHistory['total_queries']) / $elapsedHistory
-            : ($sample['dns'] ? $sample['qps'] : null);
+        $historyQps = monitoring_history_qps(
+            $sample['dns'],
+            (bool)$lastHistory,
+            $lastHistory && $lastHistory['total_queries'] !== null ? (int)$lastHistory['total_queries'] : null,
+            $queries,
+            $elapsedHistory,
+            $sample['qps'],
+        );
         $history = $pdo->prepare('INSERT IGNORE INTO monitoring_history
             (recorded_at,cpu_percent,memory_used_mb,total_replies,total_queries,avg_qps)
             VALUES (FROM_UNIXTIME(?),?,?,?,?,?)');

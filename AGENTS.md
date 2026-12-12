@@ -98,7 +98,7 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 - The admin sidebar collapses to an icon rail on desktop, remembers the user's preference locally, and becomes an accessible off-canvas drawer on tablet/mobile with Escape/backdrop/close controls and focus containment.
 - Use vanilla JavaScript. Bundle Chart.js and Font Awesome Free locally. Do not use CDN assets, remote fonts, or runtime asset downloads.
 - Monitoring charts must use Chart.js from `public/assets/chart.umd.js`. Live samples are collected every second and the live dashboard/API display no more than the latest 30 seconds.
-- The **Last 30 Days** view retains and charts only CPU percentage, memory used, cumulative total replies, cumulative total queries, and average QPS. Store compact history in MySQL every 30 seconds and retain it for 30 days. Keep API responses bounded and chart-friendly.
+- The **Last 30 Days** view retains and charts only CPU percentage, memory used, cumulative total replies, cumulative total queries, and average QPS. Store compact history persistently in MySQL once per minute and retain a rolling 30 days. A host shutdown pauses sampling; stored rows remain in MySQL and sampling resumes when the enabled monitoring service starts after boot. Keep API responses bounded and chart-friendly.
 - Choose chart types by data: time-series lines for changing metrics; separate RX/TX axes for network interfaces; doughnut/pie charts for proportions and distributions; animated progress bars for CPU and memory. Include accessible labels, responsive sizing, useful empty states, and theme-aware colors.
 
 ## Time and system services
