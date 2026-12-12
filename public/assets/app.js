@@ -557,16 +557,34 @@
     const historyDate=()=>new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
       timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'
     });
-    const makeOptions=(formatter)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
+    const historyAxisDate=()=>new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
+      timeZone:'Asia/Jakarta',day:'numeric'
+    });
+    const historyAxisTime=()=>new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB',{
+      timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+    });
+    const makeOptions=(formatter,range)=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'index',intersect:false},
       plugins:{legend:{display:true,position:'bottom',labels:{color:colors.ink}},tooltip:{backgroundColor:colors.surface,titleColor:colors.ink,bodyColor:colors.ink,borderColor:colors.line,borderWidth:1,
         callbacks:{title:items=>historyDate().format(new Date(items[0].parsed.x*1000)),label:item=>`${item.dataset.label} · ${formatter(item.parsed.y)}`}}},
-      scales:{x:{type:'linear',min:payload.now-2592000,max:payload.now,ticks:{color:colors.muted,maxTicksLimit:7,callback:value=>historyDate().format(new Date(value*1000))},grid:{color:colors['chart-grid']}},
+      scales:{x:{type:'linear',min:range.min,max:range.max,ticks:{color:colors.muted,stepSize:range.step,maxTicksLimit:range.maxTicks,autoSkip:true,minRotation:0,maxRotation:0,
+        callback:value=>range.showTime?[historyAxisTime().format(new Date(value*1000)),historyAxisDate().format(new Date(value*1000))]:historyAxisDate().format(new Date(value*1000))},grid:{color:colors['chart-grid']}},
         y:{beginAtZero:true,ticks:{color:colors.muted,maxTicksLimit:5,callback:formatter},grid:{color:colors['chart-grid']}}}});
     const historyPlot=(id,sets,unit)=>{
       const formatter=value=>value==null?'—':fmt(value,unit);
-      const datasets=sets.map(([label,key],index)=>({label:translate(label),data:payload.history.map(row=>({x:Number(row.epoch),y:row[key]==null?null:Number(row[key])})),
-        borderColor:palette()[index%6],backgroundColor:palette()[index%6],pointRadius:0,pointHoverRadius:3,borderWidth:2,spanGaps:false,tension:.2}));
-      const existing=historyCharts.get(id),options=makeOptions(formatter);
+      const keys=sets.map(([,key])=>key),rows=payload.history||[],available=rows.filter(row=>keys.some(key=>row[key]!=null&&Number.isFinite(Number(row[key]))));
+      const candidates=available.length?available:rows,limitStart=payload.now-2592000;
+      let min=Math.max(limitStart,Number(candidates[0]?.epoch??payload.now)),max=Math.min(payload.now,Number(candidates.at(-1)?.epoch??payload.now));
+      const mobile=window.matchMedia('(max-width: 620px)').matches,showTime=max-min<=36*3600;
+      const step=showTime?(mobile?12:5)*3600:24*3600;
+      if(max-min<step){const pad=Math.max(1800,(step-(max-min))/2);min=Math.max(limitStart,min-pad);max=Math.min(payload.now,max+pad);}
+      if(max<=min){min=Math.max(limitStart,max-step);}
+      const range={min,max,step,maxTicks:showTime?Math.ceil((max-min)/step)+2:31,showTime};
+      const datasets=sets.map(([label,key],index)=>{
+        const data=payload.history.map(row=>({x:Number(row.epoch),y:row[key]==null?null:Number(row[key])}));
+        const validPoints=data.reduce((count,point)=>count+(point.y==null?0:1),0);
+        return {label:translate(label),data,borderColor:palette()[index%6],backgroundColor:palette()[index%6],pointRadius:validPoints<80?2.5:0,pointHoverRadius:4,borderWidth:2,spanGaps:false,tension:.2};
+      });
+      const existing=historyCharts.get(id),options=makeOptions(formatter,range);
       if (!existing) historyCharts.set(id,new Chart(byId(id),{type:'line',data:{datasets},options}));
       else {existing.data={datasets};existing.options=options;existing.update('none');}
     };
@@ -587,6 +605,9 @@
     };
     document.addEventListener('themechange',()=>{colors=chartColors();renderHistory();});
     document.addEventListener('languagechange',()=>{num=new Intl.NumberFormat(document.documentElement.lang==='id'?'id-ID':'en-US',{maximumFractionDigits:2});renderHistory();});
+    const historyViewport=window.matchMedia('(max-width: 620px)');
+    if(typeof historyViewport.addEventListener==='function')historyViewport.addEventListener('change',renderHistory);
+    else if(typeof historyViewport.addListener==='function')historyViewport.addListener(renderHistory);
     fetch('/api/monitoring-history',{cache:'no-store',signal:AbortSignal.timeout(15000)})
       .then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'Could not load monitoring history.');return data;})
       .then(data=>{payload=data;renderHistory();state.textContent=translate(data.history.length?'30-day history loaded':'No history has been recorded yet.');})
