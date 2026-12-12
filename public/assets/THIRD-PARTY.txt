@@ -47,3 +47,6 @@ SOFTWARE.
 
 Font Awesome Free 6.7.2 (Solid icons and webfont)
 SIL Open Font License 1.1 applies to the bundled font files. The complete license and attribution are in public/assets/fontawesome/LICENSE.txt. Font Awesome is Copyright 2024 Fonticons, Inc.
+
+Application brand image
+The static logo source in public/assets/img/logo-source.png was supplied by the application owner. The bundled wordmark, icon, favicon, Apple touch, and app icon files are direct crops/resizes of that source. No logo upload or runtime image transformation is used.

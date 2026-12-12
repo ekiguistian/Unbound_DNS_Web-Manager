@@ -170,60 +170,33 @@ function firewall_change(string $operation, array $input): void
     };
 }
 
-function firewall_ssh_ports(): array
+function firewall_baseline_rules(): array
 {
-    $result = CommandRunner::run(['/usr/bin/ss', '-H', '-ltnp'], 5);
-    if ($result['code'] !== 0) throw new RuntimeException('Port SSH aktif tidak dapat dideteksi. UFW tidak diaktifkan agar akses admin tetap aman.');
-    $ports = [];
-    foreach (explode("\n", $result['output']) as $line) {
-        if (!preg_match('/users:\(\("(?:sshd|dropbear)"/', $line)) continue;
-        $columns = preg_split('/\s+/', trim($line));
-        $endpoint = $columns[3] ?? '';
-        if (preg_match('/:(\d+)$/', $endpoint, $match) && (int)$match[1] > 0 && (int)$match[1] <= 65535) {
-            $ports[(int)$match[1]] = true;
-        }
+    $required = [];
+    foreach (['22' => ['tcp'], '443' => ['tcp'], '853' => ['tcp'], '53' => ['tcp', 'udp']] as $port => $protocols) {
+        foreach ($protocols as $protocol) $required[] = firewall_rule('allow', 'in', $protocol, (string)$port, '');
     }
-    if (!$ports) throw new RuntimeException('Tidak ada listener SSH aktif yang terdeteksi. UFW tidak diaktifkan agar akses admin tetap aman.');
-    return array_keys($ports);
+    return $required;
+}
+
+function firewall_baseline_defaults(): array
+{
+    return [['deny', 'incoming'], ['allow', 'outgoing'], ['deny', 'routed']];
 }
 
 function firewall_enable_baseline(): string
 {
-    $status = firewall_ufw('status');
-    if (str_starts_with($status, 'Status: active')) return "UFW sudah aktif.\n";
-
-    $sshPorts = firewall_ssh_ports();
-    $required = [];
-    foreach ($sshPorts as $port) $required[] = firewall_rule('allow', 'in', 'tcp', (string)$port, '');
-    foreach (['in', 'out'] as $direction) {
-        foreach (['443' => ['tcp'], '853' => ['tcp'], '53' => ['tcp', 'udp']] as $port => $protocols) {
-            foreach ($protocols as $protocol) $required[] = firewall_rule('allow', $direction, $protocol, $port, '');
-        }
-    }
-    // NTP needs outbound UDP 123 for the Asia/Jakarta clock to stay synchronized.
-    $required[] = firewall_rule('allow', 'out', 'udp', '123', '');
-    $required[] = firewall_rule('allow', 'in', 'icmp', '', '');
-    $required[] = firewall_rule('allow', 'out', 'icmp', '', '');
-
-    $existing = array_column(firewall_rules(), 'rule');
-    foreach ($required as $rule) {
-        if (!in_array($rule, $existing, true)) apply_rule($rule, false, 'Unbound Web Manager baseline');
-    }
-    firewall_ufw('default', 'deny', 'incoming');
-    firewall_ufw('default', 'deny', 'outgoing');
-    firewall_ufw('default', 'deny', 'routed');
+    foreach (firewall_baseline_rules() as $rule) apply_rule($rule, false, 'Unbound Web Manager baseline');
+    foreach (firewall_baseline_defaults() as [$policy, $direction]) firewall_ufw('default', $policy, $direction);
     try {
         $output = firewall_ufw('--force', 'enable');
-        if (!str_starts_with(firewall_ufw('status'), 'Status: active')) {
-            throw new RuntimeException('UFW tidak melaporkan status aktif setelah konfigurasi.');
-        }
-        return $output . "\nAturan baseline diterapkan. SSH diizinkan pada port " . implode(', ', $sshPorts)
-            . '; TCP/UDP 53, TCP 443/853, UDP 123 untuk NTP, dan ICMP masuk/keluar diizinkan. Arah masuk, keluar, dan routed lainnya ditolak.';
+        return $output . "\nAturan baseline diterapkan: TCP 22, 443, 853 dan TCP/UDP 53 masuk diizinkan; trafik keluar diizinkan; trafik masuk dan routed lainnya ditolak.";
     } catch (Throwable $error) {
-        try { firewall_ufw('--force', 'disable'); } catch (Throwable) { }
-        throw new RuntimeException('UFW gagal diaktifkan dan dinonaktifkan kembali agar tidak menerapkan firewall parsial. ' . $error->getMessage());
+        throw new RuntimeException('Gagal menerapkan baseline UFW. Firewall tidak dinonaktifkan otomatis; periksa aturan dan status UFW sebelum mencoba kembali. ' . $error->getMessage());
     }
 }
+
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) return;
 
 try {
     $operation = $argv[1] ?? '';

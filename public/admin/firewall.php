@@ -15,7 +15,7 @@ $ruleFields = static function (array $rule): void { ?>
   <div class="grid gap-4 sm:grid-cols-2">
     <?php foreach ([
         'rule_action' => ['Aksi', 'action', ['allow' => 'Izinkan', 'deny' => 'Tolak']],
-        'direction' => ['Arah', 'direction', ['in' => 'Masuk', 'out' => 'Keluar']],
+        'direction' => ['Arah', 'direction', ['in' => 'Trafik masuk', 'out' => 'Trafik keluar']],
     ] as $name => [$label, $key, $options]): ?>
       <fieldset>
         <legend class="mb-2 text-sm font-medium"><?= e($label) ?></legend>
@@ -58,11 +58,11 @@ page_start('Firewall UFW', true);
     <div class="flex flex-wrap gap-2">
       <?php foreach (['enable' => 'Aktifkan UFW', 'disable' => 'Nonaktifkan UFW'] as $action => $label): ?>
         <form data-api="firewall-<?= e($action) ?>" data-confirm="<?= e($action === 'enable'
-            ? 'UFW akan mengizinkan port SSH aktif yang terdeteksi, TCP/UDP 53, TCP 443/853, UDP 123 untuk NTP, dan ICMP masuk/keluar. Default incoming/outgoing/routed lainnya menjadi deny. Lanjutkan?'
+            ? 'Terapkan baseline UFW: izinkan TCP 22, 443, 853 dan TCP/UDP 53 masuk; izinkan semua trafik keluar; tolak trafik masuk dan routed lainnya. Aturan lain yang sudah ada tetap dipertahankan. Lanjutkan?'
             : 'Nonaktifkan UFW dan hentikan penerapan aturan firewall?') ?>">
           <input type="hidden" name="confirm" value="<?= e(strtoupper($action)) ?>">
           <button class="<?= $action === 'enable' ? 'btn-primary' : 'btn-secondary' ?> disabled:cursor-not-allowed disabled:opacity-40" type="submit"
-            <?= !$firewall || $firewall['active'] === ($action === 'enable') ? 'disabled' : '' ?>><?= e($label) ?></button>
+            <?= !$firewall || ($action === 'disable' && !$firewall['active']) ? 'disabled' : '' ?>><?= e($action === 'enable' && $firewall && $firewall['active'] ? 'Terapkan baseline UFW' : $label) ?></button>
         </form>
       <?php endforeach; ?>
       <form data-api="firewall-reload"><button type="submit" class="btn-secondary">Muat ulang UFW</button></form>
@@ -88,7 +88,7 @@ page_start('Firewall UFW', true);
       <h2 class="font-semibold">Aturan tersimpan</h2>
       <nav class="flex gap-2" aria-label="Filter arah aturan">
         <?php foreach (['all' => 'Semua', 'in' => 'Masuk', 'out' => 'Keluar'] as $value => $label): ?>
-          <a class="btn-secondary <?= $value === $direction ? 'nav-active' : '' ?>" href="?direction=<?= e($value) ?>" <?= $value === $direction ? 'aria-current="true"' : '' ?>><?= e($label) ?></a>
+          <a class="btn-secondary <?= $value === $direction ? 'nav-active' : '' ?>" href="?direction=<?= e($value) ?>" <?= $value === $direction ? 'aria-current="true"' : '' ?>><?= e($value === 'in' ? 'Trafik masuk' : ($value === 'out' ? 'Trafik keluar' : $label)) ?></a>
         <?php endforeach; ?>
       </nav>
     </div>
@@ -109,7 +109,7 @@ page_start('Firewall UFW', true);
             <details>
               <summary class="cursor-pointer break-words text-sm">
                 <span class="<?= $rule['action'] === 'allow' ? 'text-emerald-300' : 'text-rose-300' ?>"><?= $rule['action'] === 'allow' ? 'Izinkan' : 'Tolak' ?></span>
-                <?= $rule['direction'] === 'in' ? 'Masuk' : 'Keluar' ?> · <?= $rule['port'] !== '' ? e($rule['port']) . '/' : '' ?><?= e(strtoupper($rule['protocol'])) ?>
+                <?= $rule['direction'] === 'in' ? 'Trafik masuk' : 'Trafik keluar' ?> · <?= $rule['port'] !== '' ? e($rule['port']) . '/' : '' ?><?= e(strtoupper($rule['protocol'])) ?>
                 <span class="text-slate-400">· <?= e($rule['peer'] ?: 'Semua alamat') ?></span>
                 <span class="ml-2 text-cyan-200">Ubah atau hapus</span>
               </summary>

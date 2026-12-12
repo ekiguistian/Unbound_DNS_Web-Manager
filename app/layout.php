@@ -8,8 +8,14 @@ function page_start(string $title, bool $admin = false, string $view = ''): void
     $fullTitle = e($title) . ' | Unbound Web Manager';
     $csrfMeta = admin_logged_in() ? '<meta name="csrf-token" content="' . e(csrf_token()) . '">' : '';
     $cssVersion = (string)(@filemtime(__DIR__ . '/../public/assets/app.css') ?: 1);
+    $fontAwesomeVersion = (string)(@filemtime(__DIR__ . '/../public/assets/fontawesome/css/solid.min.css') ?: 1);
     $themeVersion = (string)(@filemtime(__DIR__ . '/../public/assets/theme.js') ?: 1);
     $i18nVersion = (string)(@filemtime(__DIR__ . '/../public/assets/i18n.js') ?: 1);
+    $logoWordmarkVersion = (string)(@filemtime(__DIR__ . '/../public/assets/img/logo-wordmark.png') ?: 1);
+    $logoIconVersion = (string)(@filemtime(__DIR__ . '/../public/assets/img/logo-icon.png') ?: 1);
+    $favicon16Version = (string)(@filemtime(__DIR__ . '/../public/assets/img/favicon-16.png') ?: 1);
+    $favicon32Version = (string)(@filemtime(__DIR__ . '/../public/assets/img/favicon-32.png') ?: 1);
+    $appleIconVersion = (string)(@filemtime(__DIR__ . '/../public/assets/img/apple-touch-icon.png') ?: 1);
     $bodyClass = $view === 'login' ? 'login-page' : '';
     echo <<<HTML
 <!doctype html>
@@ -19,10 +25,13 @@ function page_start(string $title, bool $admin = false, string $view = ''): void
   <meta name="viewport" content="width=device-width, initial-scale=1">
   $csrfMeta
   <title>$fullTitle</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png?v=$favicon32Version">
+  <link rel="icon" type="image/png" sizes="16x16" href="/assets/img/favicon-16.png?v=$favicon16Version">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/img/apple-touch-icon.png?v=$appleIconVersion">
   <script src="/assets/theme.js?v=$themeVersion"></script>
   <script src="/assets/i18n.js?v=$i18nVersion" defer></script>
   <link rel="stylesheet" href="/assets/utilities.css">
-  <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css">
+  <link rel="stylesheet" href="/assets/fontawesome/css/solid.min.css?v=$fontAwesomeVersion">
   <script src="/assets/chart.umd.js"></script>
   <link rel="stylesheet" href="/assets/app.css?v=$cssVersion">
 </head>
@@ -34,11 +43,13 @@ HTML;
         $path = parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
         $path = str_starts_with((string)$path, '/admin/') ? '/settings/' . substr($path, 7) : $path;
         $groups = [
-            ['Monitoring', [['/', 'Dashboard', 'fa-chart-pie']]],
+            ['Dashboard', [
+                ['/', 'Dashboard', 'fa-chart-pie'],
+                ['/settings/last-30-days', 'Last 30 Days', 'fa-chart-area'],
+            ]],
             ['DNS Resolver', [
                 ['/settings/unbound', 'Kontrol & konfigurasi', 'fa-server'],
                 ['/settings/unbound-config', 'Generator konfigurasi', 'fa-wand-magic-sparkles'],
-                ['/settings/last-30-days', 'Last 30 Days', 'fa-chart-area'],
                 ['/settings/unbound-dot', 'Listener DoT', 'fa-lock'],
                 ['/settings/unbound-log', 'Log langsung', 'fa-file-lines'],
                 ['/settings/blocklists', 'Blocklist', 'fa-shield-halved'],
@@ -53,7 +64,7 @@ HTML;
                 ['/settings/account', 'Akun', 'fa-user-gear'],
             ]],
         ];
-        echo '<aside class="app-sidebar" id="app-sidebar"><a class="sidebar-brand" href="/" aria-label="Unbound Web Manager" title="Unbound Web Manager"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span><span><strong>Unbound</strong><small>WEB MANAGER</small></span></a><button class="sidebar-mobile-close" type="button" data-sidebar-close aria-label="Close navigation" title="Close navigation"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><nav class="sidebar-nav" aria-label="Navigasi admin">';
+        echo '<aside class="app-sidebar" id="app-sidebar"><a class="sidebar-brand" href="/" aria-label="Unbound Web Manager" title="Unbound Web Manager"><img class="brand-logo-wordmark" src="/assets/img/logo-wordmark.png?v=' . e($logoWordmarkVersion) . '" alt=""><img class="brand-logo-icon" src="/assets/img/logo-icon.png?v=' . e($logoIconVersion) . '" alt=""><span class="sidebar-brand-text"><strong>Unbound</strong><small>DNS WEB MANAGER</small></span></a><button class="sidebar-mobile-close" type="button" data-sidebar-close aria-label="Close navigation" title="Close navigation"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><nav class="sidebar-nav" aria-label="Navigasi admin">';
         foreach ($groups as [$groupTitle, $items]) {
             echo '<div class="sidebar-group"><p class="sidebar-group-title">' . e($groupTitle) . '</p>';
             foreach ($items as [$href, $label, $icon]) {
@@ -68,9 +79,9 @@ HTML;
     echo '<div class="app-main-shell"><header class="app-topbar"><div class="topbar-start">';
     if ($admin) echo '<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>';
     if ($view === 'login') {
-        echo '<span class="login-brand"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span>Unbound Web Manager</span>';
+        echo '<span class="login-brand"><img class="login-brand-logo" src="/assets/img/logo-wordmark.png?v=' . e($logoWordmarkVersion) . '" alt="Unbound DNS Web Manager"></span>';
     } else {
-        echo '<span class="topbar-caption">DNS INFRASTRUCTURE</span>';
+        echo '<a class="mobile-header-brand" href="/" aria-label="Unbound Web Manager"><img src="/assets/img/logo-icon.png?v=' . e($logoIconVersion) . '" alt=""><span>Unbound</span></a><span class="topbar-caption">DNS INFRASTRUCTURE</span>';
     }
     echo '</div><div class="topbar-end"><span class="timezone-pill"><i class="fa-solid fa-clock" aria-hidden="true"></i><span>WIB <b>UTC+7</b></span><time data-local-clock datetime="' . e(date(DATE_ATOM)) . '">' . e(date('d M Y H:i:s')) . '</time></span><label class="language-picker"><i class="fa-solid fa-language" aria-hidden="true"></i><select data-language-picker aria-label="Language"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></label><label class="theme-picker"><i class="fa-solid fa-circle-half-stroke" aria-hidden="true"></i><select data-theme-picker aria-label="Tema tampilan"><option value="system">Sistem</option><option value="light">Terang</option><option value="dark">Gelap</option></select></label></div></header>';
     $mainClass = $view === 'dashboard' ? 'monitor-page' : ($view === 'login' ? 'login-main' : 'max-w-7xl');

@@ -18,6 +18,7 @@ Unbound DNS Web Manager is a single-administrator web console for monitoring and
 | `public/api/status.php`, `public/api/monitoring-history.php`, `public/api/stream.php` | Live metrics, bounded 30-day history, and authenticated process streaming APIs. |
 | `public/assets/app.js`, `i18n.js`, `theme.js` | Vanilla JS interactions, charting, language switching, and theme preference. |
 | `public/assets/utilities.css`, `app.css`, `chart.umd.js`, `fontawesome/` | Locally served Tailwind utility build, UI styles, Chart.js, and Font Awesome Free assets. Keep licenses in `public/assets/THIRD-PARTY.txt`. |
+| `public/assets/img/` | Static user-provided logo source, cropped wordmark/icon, favicon sizes, Apple touch icon, and app icons. Logo assets are bundled in the app; do not add logo upload or logo settings flows. |
 | `app/bootstrap.php` | Reads `/etc/unbound-web/.env`, sets Jakarta timezone, creates PDO/MySQL session, and applies web security headers. |
 | `app/functions.php`, `monitoring.php`, `accounts.php`, `domains.php`, `filters.php`, `smtp.php` | Shared validation, statistics parsing, authentication/session, domain/filter processing, and SMTP/OTP logic. |
 | `app/CommandRunner.php` | Array-argument process runner with timeouts; never pass untrusted shell strings. |
@@ -31,7 +32,7 @@ Unbound DNS Web Manager is a single-administrator web console for monitoring and
 | `database/schema.sql` | MySQL tables and indexes. Installer migration logic in `install.sh` upgrades existing installs. |
 | `install.sh`, `update.sh` | Dependency checks, install/update orchestration, service and system configuration, backup/rollback. `update.sh` delegates to `install.sh --update`. |
 | `unbound.conf.example`, `docs/`, `README.md` | Base Unbound reference and operator/developer documentation. The example is not a safe blind replacement for an existing host config. |
-| `tests/` | PHP account/filter tests and Python Unbound network-config tests. |
+| `tests/` | PHP account, filter, monitoring, and UFW baseline tests plus Python Unbound network-config tests. |
 
 ## Request flow, data, and access control
 
@@ -59,6 +60,7 @@ Get-ChildItem app,bin,public,tests -Recurse -Filter *.php | ForEach-Object { php
 php tests/accounts.php
 php tests/filters.php
 php tests/monitoring.php
+php tests/firewall.php
 node --check public/assets/app.js
 node --check public/assets/i18n.js
 python -m py_compile bin/manage.py bin/monitor.py bin/update.py bin/send-otp.py bin/zabbix-metrics.py
@@ -92,6 +94,7 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 
 - The default user-interface language is English. Indonesian is the second supported language and must be selectable from the shared interface. Keep locale changes consistent across pages, validation messages, empty states, notifications, and client-side interactions.
 - Follow a responsive TailAdmin-style admin dashboard: grouped sidebar, compact top bar, cards, clear status labels, accessible forms, and usable mobile navigation. Use the local Tailwind build in `public/assets/utilities.css`; do not add a CSS framework runtime.
+- Use the static brand files in `public/assets/img/` for sidebar, mobile header, login/auth, and browser icons; preserve proportions with `object-fit: contain`, theme contrast, and shared cache-busted layout links. Do not create a logo upload feature.
 - The admin sidebar collapses to an icon rail on desktop, remembers the user's preference locally, and becomes an accessible off-canvas drawer on tablet/mobile with Escape/backdrop/close controls and focus containment.
 - Use vanilla JavaScript. Bundle Chart.js and Font Awesome Free locally. Do not use CDN assets, remote fonts, or runtime asset downloads.
 - Monitoring charts must use Chart.js from `public/assets/chart.umd.js`. Live samples are collected every second and the live dashboard/API display no more than the latest 30 seconds.
@@ -117,7 +120,8 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 - The sole administrator username is the literal `admin` and is not editable.
 - Initial installation and account migrations must require a password change before normal panel use. Changing a password from an authenticated session must not ask for the old password. Preserve CSRF protection, session rotation, login throttling, and OTP recovery controls.
 - Use least privilege for PHP, sudoers, systemd units, files, and database grants. Validate all user input before invoking privileged helpers. Avoid shell interpolation of untrusted input.
-- When UFW is activated through the panel, detect active SSH listener ports and allow them before enabling the firewall. Set default incoming, outgoing, and routed policies to deny; allow TCP 443 and 853, TCP/UDP 53, ICMP in/out, and outbound UDP 123 for NTP. Other services require an explicit manual allow rule. Do not rewrite an already-active operator-managed firewall without an explicit action.
+- When the panel's explicit UFW enable/apply action runs, do not detect listeners or block activation based on SSH process state. Add allow rules for incoming TCP 22, 443, 853 and TCP/UDP 53; set default incoming deny, outgoing allow, and routed deny; then enable UFW. Preserve unrelated existing rules. Do not automatically disable UFW if applying the baseline reports an error; return a clear error and retain state for diagnosis.
+- Keep the dashboard menu icons local through Font Awesome Free, use icons that describe each destination, and keep **Last 30 Days** grouped under **Dashboard**. Verify icon font assets load from `public/assets/fontawesome/` and that both language directions cover static and dynamically inserted UI text/attributes.
 
 ## Installer and updater
 

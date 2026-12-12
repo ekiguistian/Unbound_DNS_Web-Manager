@@ -16,7 +16,8 @@
   }
 
   applyTheme();
-  system.addEventListener('change', applyTheme);
+  if (typeof system.addEventListener === 'function') system.addEventListener('change', applyTheme);
+  else if (typeof system.addListener === 'function') system.addListener(applyTheme);
   document.addEventListener('DOMContentLoaded', () => {
     const picker = document.querySelector('[data-theme-picker]');
     if (!picker) return;

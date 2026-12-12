@@ -64,6 +64,9 @@ required_files=(
     public/admin/update.php public/admin/zabbix.php public/api/action.php public/api/status.php public/api/stream.php
     public/api/monitoring-history.php public/assets/app.css public/assets/app.js public/assets/theme.js public/assets/i18n.js
     public/assets/utilities.css public/assets/chart.umd.js public/assets/THIRD-PARTY.txt
+    public/assets/img/logo-source.png public/assets/img/logo-wordmark.png public/assets/img/logo-icon.png
+    public/assets/img/favicon-16.png public/assets/img/favicon-32.png public/assets/img/favicon-64.png
+    public/assets/img/apple-touch-icon.png public/assets/img/app-icon-192.png public/assets/img/app-icon-512.png
     public/assets/fontawesome/LICENSE.txt public/assets/fontawesome/css/solid.min.css
     public/assets/fontawesome/webfonts/fa-solid-900.woff2
 )

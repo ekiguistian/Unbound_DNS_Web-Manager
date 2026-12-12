@@ -13,6 +13,8 @@ Panel untuk monitor dan kontrol Unbound di Ubuntu Server 22.04 LTS. Login diperl
 Dokumentasi proyek: [Arsitektur dan batas fitur](docs/architecture.md), [operasi Unbound](docs/unbound-operations.md), dan [metrik Zabbix](docs/zabbix.md).
 Aturan pengembangan dan spesifikasi produk: [AGENTS.md](AGENTS.md).
 
+Logo aplikasi dan favicon berasal dari gambar statis di `public/assets/img/`; tidak ada pengaturan atau upload logo dari panel. Logo dipakai bersama oleh sidebar, header mobile, dan halaman autentikasi.
+
 ## Instalasi awal
 
 ### Dependensi
@@ -89,7 +91,7 @@ Pembaruan membuat cadangan aplikasi, konfigurasi sistem, jadwal cron, helper roo
 | **Log langsung** | Baca 40 entri journal terakhir dan ikuti log baru. Pencatatan kueri dan jawaban diatur terpisah. Gunakan **Hentikan log** untuk menutup sesi. |
 | **Jadwal / Uji DNS** | Lihat status pemantauan dan jadwal filter. Jalankan satu tes dnsperf dalam satu waktu ke IPv4 privat atau loopback, maksimal 16 klien, 4 thread, dan 1.000 QPS. |
 | **Zabbix Agent** | Edit konfigurasi agen atau aktifkan item `unbound.web.metrics` untuk total query, total reply, QPS, dan metrik Linux. Lihat [panduan item dan grafik Zabbix](docs/zabbix.md). |
-| **Firewall** | Kelola rule, status, dan reload UFW. Saat UFW diaktifkan dari panel, baseline mengizinkan SSH pada port listener aktif, TCP 443/853, TCP/UDP 53, NTP keluar UDP 123, serta ICMP masuk/keluar; kebijakan default menolak trafik masuk, keluar, dan routed lainnya. Tambahkan rule manual untuk layanan lain sebelum mengaktifkannya. |
+| **Firewall** | Kelola rule, status, dan reload UFW. Tombol **Aktifkan/Terapkan baseline UFW** menambahkan allow incoming TCP 22, 443, 853 dan TCP/UDP 53, lalu menetapkan incoming deny, outgoing allow, routed deny. Tidak ada deteksi port SSH; rule dan kebijakan yang sudah ada selain kebijakan baseline tetap dipertahankan. |
 | **Akun** | Username dikunci ke `admin`. Login pertama dan migrasi akun lama meminta rotasi password; penggantian password dari sesi aktif tidak meminta password lama. Atur email dan SMTP pemulihan serta gunakan OTP untuk pemulihan password. |
 
 Menu **Last 30 Days** menyajikan riwayat CPU, memori, total query, total reply, dan rata-rata QPS. Database menyimpan sampel riwayat tiap 30 detik selama 30 hari; grafik menyajikan agregasi per 15 menit untuk menjaga respons tetap ringan. Bahasa default UI adalah English; gunakan pemilih bahasa di header untuk beralih ke Bahasa Indonesia.

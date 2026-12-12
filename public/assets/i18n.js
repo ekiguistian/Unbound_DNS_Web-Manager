@@ -2,7 +2,7 @@
   'use strict';
   const idToEn = {
     'Pemantauan Unbound':'Unbound Monitoring','Ringkasan server':'Server Overview','Kontrol & konfigurasi':'Control & Configuration',
-    'Penggunaan CPU':'CPU usage','Riwayat pemantauan':'Monitoring history','30 Hari Terakhir':'Last 30 Days',
+    'Dasbor':'Dashboard','Penggunaan CPU':'CPU usage','Riwayat pemantauan':'Monitoring history','Riwayat monitoring':'Monitoring history','30 Hari Terakhir':'Last 30 Days',
     'Tren laju kueri · 30 detik terakhir':'Query rate · live trend, last 30 seconds',
     'Rasio cache hit · tren langsung, 30 detik terakhir':'Cache hit ratio · live trend, last 30 seconds',
     'Latensi rekursi · tren langsung, 30 detik terakhir':'Recursion latency · live trend, last 30 seconds',
@@ -24,9 +24,23 @@
     'hari':'days','jam':'hours','Penggunaan':'Usage',
     'Generator konfigurasi':'Configuration Generator','Listener DoT':'DoT Listener','Log langsung':'Live Logs','Blocklist':'Blocklist',
     'Jadwal':'Schedules','Uji DNS':'DNS Test','Domain uji':'Test Domains','Zabbix Agent':'Zabbix Agent','Firewall':'Firewall',
-    'Pembaruan':'Updates','Akun':'Account','Last 30 Days':'Last 30 Days','Monitoring history':'Monitoring history',
+    'Pembaruan':'Updates','Akun':'Account','Monitoring history':'Monitoring history',
     'Monitoring':'Monitoring','DNS Resolver':'DNS Resolver','Administrasi':'Administration','Keluar':'Log out','NTP aktif':'NTP active',
     'Lewati navigasi':'Skip navigation','Buka navigasi':'Open navigation','Tutup menu':'Close menu','Tema tampilan':'Appearance',
+    'Waktu sistem':'System time','INFRASTRUKTUR DNS':'DNS INFRASTRUCTURE',
+    'Dibuat dengan sepenuh hati oleh Eki Guistian · Asia/Jakarta (UTC+7)':'Created With Love By Eki Guistian · Asia/Jakarta (UTC+7)',
+    'Lupa password?':'Forgot password?','Antarmuka & DNS Balik':'Interface & Reverse DNS','Hostname tujuan PTR':'PTR target hostname',
+    'Berlaku sampai':'Valid until','Simpan':'Save','Sumber':'Source','Status':'Status','Tipe zona':'Zone type',
+    'Kontrol jarak jauh':'Remote Control','Ya':'Yes','Tidak':'No','Total kueri dan jawaban':'Total queries and replies',
+    'Memproses':'Processing','Berhasil.':'Succeeded.','Permintaan gagal.':'Request failed.','Berjalan…':'Running…',
+    'Menghubungkan…':'Connecting…','Menampilkan log langsung.':'Showing live logs.','Log langsung selesai.':'Live logs finished.',
+    'Log langsung gagal. Lihat pesan di bawah.':'Live logs failed. See the message below.','Log langsung dihentikan.':'Live logs stopped.',
+    'Koneksi log langsung terputus.':'Live log connection was interrupted.','Belum tercatat':'Not recorded yet.',
+    'Belum ada pengecekan.':'No update check has run yet.','Menunggu panel kembali setelah pemasangan…':'Waiting for the panel to return after installation…',
+    'Data jaringan belum tersimpan ke database. Muat ulang halaman untuk mencoba lagi.':'Network interface data has not been saved to the database. Reload the page to try again.',
+    'Binary Unbound di sistem tidak melaporkan dukungan TLS. DoT tidak dapat diaktifkan.':'The system Unbound binary does not report TLS support. DoT cannot be enabled.',
+    'Pengecualian domain dan subdomain.':'Domain and subdomain exceptions.',
+    'Sertifikat dibuat lokal dan tidak otomatis dipercaya browser atau klien DNS. Pasang sertifikat ini sebagai trust anchor di setiap klien sebelum digunakan.':'The certificate is generated locally and is not automatically trusted by browsers or DNS clients. Install it as a trust anchor on each client before use.',
     'Ciutkan navigasi':'Collapse navigation','Perluas navigasi':'Expand navigation','Tutup navigasi':'Close navigation',
     'Terang':'Light','Gelap':'Dark','Sistem':'System','Masuk':'Sign in','Masuk ke panel Unbound':'Sign in to Unbound',
     'Masuk untuk memantau server DNS dan mengelola konfigurasi Unbound.':'Sign in to monitor the DNS server and manage Unbound configuration.',
@@ -55,7 +69,7 @@
     'Tambah sumber':'Add source','Simpan sumber':'Save source','Hapus':'Delete','Belum pernah':'Never','Belum ada sumber blocklist.':'No blocklist sources yet.',
     'Semua protokol':'All protocols','Port tujuan (opsional)':'Destination port (optional)','Status UFW':'UFW status','Tidak tersedia':'Unavailable',
     'Aktifkan UFW':'Enable UFW','Nonaktifkan UFW':'Disable UFW','Muat ulang UFW':'Reload UFW','Tambah aturan':'Add rule','Aturan tersimpan':'Saved rules',
-    'Semua':'All','Masuk':'Incoming','Keluar':'Outgoing','Aturan lanjutan · hanya baca':'Advanced rule · read only',
+    'Semua':'All','Trafik masuk':'Incoming','Trafik keluar':'Outgoing','Aturan lanjutan · hanya baca':'Advanced rule · read only',
     'Izinkan':'Allow','Tolak':'Deny','Semua alamat':'Any address','Ubah atau hapus':'Edit or delete','Simpan perubahan':'Save changes','Hapus aturan':'Delete rule',
     'Periksa pembaruan dari GitHub. Panel mungkin terputus sebentar saat pembaruan dipasang.':'Check for updates from GitHub. The panel may briefly disconnect while an update is installed.',
     'Cek pembaruan':'Check for updates','Pasang pembaruan':'Install update','Memuat status pembaruan…':'Loading update status…',
@@ -139,13 +153,12 @@
     'Nama pengguna SMTP':'SMTP username','Kosongkan untuk relay tanpa autentikasi.':'Leave blank for an unauthenticated relay.',
     'Email pengirim':'Sender email','Password SMTP':'SMTP password','Password panel saat ini':'Current panel password',
     'Kosongkan untuk memakai password tersimpan':'Leave blank to use the saved password','Simpan SMTP':'Save SMTP','Tes SMTP':'Test SMTP',
-    'Aksi':'Action','Arah':'Direction','Izinkan':'Allow','Tolak':'Deny','Masuk':'Incoming','Keluar':'Outgoing',
+    'Aksi':'Action','Arah':'Direction','Izinkan':'Allow','Tolak':'Deny','Trafik masuk':'Incoming','Trafik keluar':'Outgoing',
     'Protokol':'Protocol','Port tujuan (opsional)':'Destination port (optional)','IP/CIDR':'IP/CIDR',
     'Untuk aturan masuk, isi IP sumber. Untuk aturan keluar, isi IP tujuan. Kosongkan untuk semua alamat.':'For inbound rules, enter the source IP. For outbound rules, enter the destination IP. Leave blank for any address.',
     'Kontrol UFW':'UFW controls','Status dan aturan UFW tidak dapat dibaca.':'Could not read UFW status and rules.',
     'Aturan lanjutan · hanya baca':'Advanced rule · read only','Ubah atau hapus':'Edit or delete','Belum ada aturan untuk arah ini.':'No rules for this direction.',
     'Detail status UFW':'UFW status details','Hapus aturan UFW ini?':'Delete this UFW rule?',
-    'UFW akan mengizinkan port SSH aktif yang terdeteksi, TCP/UDP 53, TCP 443/853, UDP 123 untuk NTP, dan ICMP masuk/keluar. Default incoming/outgoing/routed lainnya menjadi deny. Lanjutkan?':'UFW will allow detected active SSH ports, TCP/UDP 53, TCP 443/853, outbound UDP 123 for NTP, and inbound/outbound ICMP. Other incoming/outgoing/routed traffic will be denied by default. Continue?',
     'Nonaktifkan UFW dan hentikan penerapan aturan firewall?':'Disable UFW and stop applying firewall rules?',
     'Layanan Unbound':'Unbound service','Cek konfigurasi Unbound':'Check Unbound configuration','Baca statistik':'Read statistics',
     'Muat ulang konfigurasi':'Reload configuration','Mulai ulang Unbound':'Restart Unbound','Nonaktifkan Unbound':'Stop Unbound',
@@ -196,18 +209,34 @@
     'Aktifkan extended statistics untuk mengumpulkan tipe kueri dan kode respons.':'Enable extended statistics to collect query types and response codes.',
     'Aktifkan statistik rinci':'Enable detailed statistics','Mengaktifkan statistik rinci…':'Enabling detailed statistics…',
     'Tidak dapat mengaktifkan statistik rinci.':'Could not enable detailed statistics.','Statistik rinci aktif. Pengumpulan dimulai pada sampel berikutnya.':'Detailed statistics enabled. Collection begins with the next sample.',
-    'kueri':'queries','jawaban':'replies'
+    'kueri':'queries','jawaban':'replies',
+    'Terapkan baseline UFW: izinkan TCP 22, 443, 853 dan TCP/UDP 53 masuk; izinkan semua trafik keluar; tolak trafik masuk dan routed lainnya. Aturan lain yang sudah ada tetap dipertahankan. Lanjutkan?':'Apply the UFW baseline: allow inbound TCP 22, 443, 853 and TCP/UDP 53; allow all outgoing traffic; deny other incoming and routed traffic. Existing rules will be preserved. Continue?',
+    'Terapkan baseline UFW':'Apply UFW baseline','Status UFW':'UFW status','Aktifkan UFW':'Enable UFW','Nonaktifkan UFW':'Disable UFW',
+    'Tambah aturan':'Add rule','Aturan tersimpan':'Saved rules','Aturan lanjutan · hanya baca':'Advanced rule · read only',
+    'Arah':'Direction','Protokol':'Protocol','Port tujuan (opsional)':'Destination port (optional)','IP/CIDR':'IP/CIDR',
+    'Untuk aturan masuk, isi IP sumber. Untuk aturan keluar, isi IP tujuan. Kosongkan untuk semua alamat.':'For incoming rules, enter a source IP. For outgoing rules, enter a destination IP. Leave blank for any address.',
   };
-  const enToId = Object.fromEntries(Object.entries(idToEn).filter(([id,en])=>id!==en).map(([id,en])=>[en,id]));
+  const enToId = Object.fromEntries(Object.entries(idToEn).filter(([id,en])=>id!==en).map(([enSource,idTarget])=>[idTarget,enSource]));
+  enToId['Last 30 Days']='30 Hari Terakhir';
+  const compositeMaps={
+    en:Object.entries(idToEn).filter(([source,target])=>source!==target&&source.includes(' ')).sort((a,b)=>b[0].length-a[0].length),
+    id:Object.entries(enToId).filter(([source,target])=>source!==target&&source.includes(' ')).sort((a,b)=>b[0].length-a[0].length)
+  };
   const textState=new WeakMap(),attrState=new WeakMap();
   let language='en';
   try { language=localStorage.getItem('unbound-web-language')==='id'?'id':'en'; } catch (_) { }
   const translate=value=>{
-    if (language==='id') return enToId[value]||value;
-    if (idToEn[value]) return idToEn[value];
+    const dictionary=language==='id'?enToId:idToEn;
+    if (dictionary[value]) return dictionary[value];
     const suffix=' | Unbound Web Manager';
-    if (value.endsWith(suffix)) return (idToEn[value.slice(0,-suffix.length)]||value.slice(0,-suffix.length))+suffix;
-    return value;
+    if (language==='en'&&value.endsWith(suffix)) return (idToEn[value.slice(0,-suffix.length)]||value.slice(0,-suffix.length))+suffix;
+    let translated=value;
+    for(const [source,target] of compositeMaps[language]){
+      const escaped=source.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const pattern=new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`,'gu');
+      translated=translated.replace(pattern,(_,prefix)=>prefix+target);
+    }
+    return translated;
   };
   const processText=node=>{
     if (node.nodeType!==Node.TEXT_NODE || !node.parentElement || /^(SCRIPT|STYLE|TEXTAREA|CODE|PRE)$/.test(node.parentElement.tagName)) return;
@@ -256,7 +285,8 @@
   if(document.body){
     new MutationObserver(records=>records.forEach(record=>{
       if(record.type==='characterData')processText(record.target);
+      else if(record.type==='attributes')processElement(record.target);
       else record.addedNodes.forEach(walk);
-    })).observe(document.body,{subtree:true,childList:true,characterData:true});
+    })).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','title','placeholder','alt','data-confirm']});
   }
 })();
