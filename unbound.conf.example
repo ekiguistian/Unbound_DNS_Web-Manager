@@ -5,7 +5,7 @@ server:
 
     # NETWORK
     interface: 127.0.0.1 # Ip Loopback
-    interface: 10.10.10.10 # Sesuaikan dengan ip server
+    interface: 192.168.10.116 # Sesuaikan dengan ip server
     port: 53
 
     # PROTOCOL (Matikan IPv6 Jika tidak punya IP Public)
@@ -15,11 +15,8 @@ server:
     do-tcp: yes
 
     # ACCESS CONTROL (Atur Aksess Lokal Atau Public)
-    access-control: 127.0.0.0/8 allow
-    access-control: 10.0.0.0/8 allow
-    access-control: 172.16.0.0/12 allow
-    access-control: 192.168.0.0/16 allow
-    access-control: 0.0.0.0/0 refuse
+    access-control: 127.0.0.1 allow
+    access-control: 0.0.0.0/0 allow
 
     # THREAD & SOCKET (Thread Dan socket)
     so-reuseport: yes
@@ -71,22 +68,37 @@ server:
 
     # LOGGING (Matikan log-queries jika trafik sudah tinggi agar disk tidak penuh)
     use-syslog: yes
-    log-queries: no
-    log-replies: no
-    log-tag-queryreply: yes
+    log-queries: yes
+    log-replies: yes
+    log-tag-queryreply: yes    
+    
+# REVERSE DNS (Sesuaikan dengan Konfigurasi server)
+    #local-zone: "10.168.192.in-addr.arpa." static
+    #local-data: "116.10.168.192.in-addr.arpa. IN PTR ns1.aisnet.local."
 
     # MODULE CONFIG
     module-config: "validator iterator"
     val-permissive-mode: no
 
 # FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep ISP)
+    tls-cert-bundle: "/etc/ssl/certs/ca-certificates.crt" #TLS Certificate Untuk Upstream DoT
+    interface: "192.168.10.116@853"  # Sesuaikan dengan IP server
+    tls-port: 853
+    extended-statistics: yes
+    
 forward-zone:
     name: "."
+    forward-first: yes # callback if root fails
     forward-tls-upstream: yes
     forward-addr: 1.1.1.1@853#cloudflare-dns.com
     forward-addr: 8.8.8.8@853#dns.google
     forward-addr: 1.0.0.1@853#cloudflare-dns.com
     forward-addr: 8.8.4.4@853#dns.google
+    forward-addr: 1.1.1.1
+    forward-addr: 9.9.9.9
+    forward-addr: 8.8.8.8
+    forward-addr: 1.0.0.1
+    forward-addr: 8.8.4.4
 
 # REMOTE CONTROL
 remote-control:
