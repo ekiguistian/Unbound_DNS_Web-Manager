@@ -1287,6 +1287,43 @@ def record_editor_config():
         raise
 
 
+def enable_extended_statistics():
+    """Enable the counters required by query-type and response-code charts."""
+    path = UNBOUND.resolve(strict=True)
+    old = path.read_bytes()
+    current = checked("/usr/sbin/unbound-checkconf", "-o", "extended-statistics", path)
+    if current.lower() == "yes":
+        print("Statistik rinci Unbound sudah aktif.")
+        return
+    candidate_body = edit_server(old.decode(), {"extended-statistics": "yes"})
+    data = candidate_body.encode()
+    fd, candidate = tempfile.mkstemp(dir=path.parent, prefix=".panel-stats-check-")
+    try:
+        with os.fdopen(fd, "wb") as staged:
+            staged.write(data)
+            stat = path.stat()
+            os.fchown(staged.fileno(), stat.st_uid, stat.st_gid)
+            os.fchmod(staged.fileno(), stat.st_mode & 0o777)
+        effective = checked("/usr/sbin/unbound-checkconf", "-o", "extended-statistics", candidate)
+        if effective.lower() != "yes":
+            raise ValueError("File include Unbound menimpa extended-statistics. Aktifkan opsi itu di file sumber include.")
+        if data == old:
+            print("Statistik rinci Unbound sudah aktif.")
+            return
+        backup_dir = Path("/var/backups/unbound-web")
+        if backup_dir.is_symlink():
+            raise ValueError("Direktori backup konfigurasi tidak boleh berupa symlink.")
+        backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(backup_dir, 0o700)
+        backup = backup_dir / f"extended-statistics-{time.time_ns()}.conf"
+        atomic(backup, old, 0o600)
+        running = active("unbound") == "active"
+        apply_config("unbound", path, old, data, reload=running, after=record_config)
+        print(f"extended-statistics aktif; tipe kueri dan kode respons mulai dikumpulkan. Backup: {backup}")
+    finally:
+        Path(candidate).unlink(missing_ok=True)
+
+
 def schedule(bits):
     if "1" in bits:
         body = f"# filters {' '.join(bits)}\n15 3 * * * root {HELPER} update-blocklists\n"
@@ -1468,6 +1505,9 @@ def main(args):
         editor(op, *params)
     elif op == "resolver-state" and not params:
         print(json.dumps(resolver_state()))
+    elif op == "monitoring-stats-enable" and not params:
+        with lock():
+            enable_extended_statistics()
     elif op == "zabbix-state" and not params:
         print(json.dumps(zabbix_state()))
     elif op == "zabbix-metrics-state" and not params:

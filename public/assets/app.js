@@ -2,16 +2,66 @@
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
   const sidebar = document.querySelector('[data-sidebar-toggle]');
-  const closeSidebar = () => {
-    document.body.classList.remove('sidebar-open');
-    sidebar?.setAttribute('aria-expanded', 'false');
+  const sidebarPanel = document.getElementById('app-sidebar');
+  const sidebarDesktop = window.matchMedia('(min-width: 1024px)');
+  const sidebarPreference = 'unbound-web-sidebar-collapsed';
+  const savedSidebarState = () => {
+    try { return localStorage.getItem(sidebarPreference) === '1'; } catch (_) { return false; }
   };
+  const updateSidebarToggle = () => {
+    if (!sidebar) return;
+    const expanded = sidebarDesktop.matches
+      ? !document.body.classList.contains('sidebar-collapsed')
+      : document.body.classList.contains('sidebar-open');
+    const label = window.t ? window.t(sidebarDesktop.matches
+      ? (expanded ? 'Collapse navigation' : 'Expand navigation')
+      : (expanded ? 'Close navigation' : 'Open navigation')) : 'Toggle navigation';
+    sidebar.setAttribute('aria-expanded', String(expanded));
+    sidebar.setAttribute('aria-label', label);
+    sidebar.title = label;
+  };
+  const closeSidebar = restoreFocus => {
+    document.body.classList.remove('sidebar-open');
+    updateSidebarToggle();
+    if (restoreFocus) sidebar?.focus();
+  };
+  if (sidebar && sidebarDesktop.matches && savedSidebarState()) document.body.classList.add('sidebar-collapsed');
+  updateSidebarToggle();
   sidebar?.addEventListener('click', () => {
-    const opened = document.body.classList.toggle('sidebar-open');
-    sidebar.setAttribute('aria-expanded', String(opened));
+    if (sidebarDesktop.matches) {
+      const collapsed = document.body.classList.toggle('sidebar-collapsed');
+      try { localStorage.setItem(sidebarPreference, collapsed ? '1' : '0'); } catch (_) { }
+    } else {
+      const opened = document.body.classList.toggle('sidebar-open');
+      if (opened) sidebarPanel?.querySelector('.sidebar-mobile-close')?.focus();
+    }
+    updateSidebarToggle();
   });
-  document.querySelector('[data-sidebar-close]')?.addEventListener('click', closeSidebar);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSidebar(); });
+  document.querySelectorAll('[data-sidebar-close]').forEach(button => button.addEventListener('click', () => closeSidebar(true)));
+  document.addEventListener('keydown', event => {
+    if (sidebarDesktop.matches || !document.body.classList.contains('sidebar-open')) return;
+    if (event.key === 'Escape') {
+      closeSidebar(true);
+      return;
+    }
+    if (event.key !== 'Tab' || !sidebarPanel) return;
+    const focusable = [...sidebarPanel.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
+      .filter(element => element.getClientRects().length > 0);
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !sidebarPanel.contains(document.activeElement))) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); first.focus();
+    }
+  });
+  sidebarDesktop.addEventListener('change', event => {
+    document.body.classList.remove('sidebar-open');
+    if (event.matches) document.body.classList.toggle('sidebar-collapsed', savedSidebarState());
+    if (sidebarPanel?.contains(document.activeElement)) sidebar?.focus();
+    updateSidebarToggle();
+  });
+  document.addEventListener('languagechange', updateSidebarToggle);
   const localClock = document.querySelector('[data-local-clock]');
   if (localClock) {
     let clockFormat = new Intl.DateTimeFormat(document.documentElement.lang==='id'?'id-ID':'en-GB', {
@@ -364,6 +414,14 @@
       .map(key => [key, style.getPropertyValue('--' + key).trim()]));
   }
   const palette = () => ['chart-a','chart-b','chart-c','chart-d','chart-e','chart-f'].map(key => colors[key]);
+  const queryTypeNames = {1:'A',2:'NS',5:'CNAME',6:'SOA',12:'PTR',15:'MX',16:'TXT',28:'AAAA',33:'SRV',35:'NAPTR',39:'DNAME',41:'OPT',43:'DS',46:'RRSIG',47:'NSEC',48:'DNSKEY',50:'NSEC3',52:'TLSA',64:'SVCB',65:'HTTPS'};
+  const responseCodeNames = {0:'NOERROR',1:'FORMERR',2:'SERVFAIL',3:'NXDOMAIN',4:'NOTIMP',5:'REFUSED',6:'YXDOMAIN',7:'YXRRSET',8:'NXRRSET',9:'NOTAUTH',10:'NOTZONE'};
+  const distributionName = (key, raw) => {
+    const upper = String(raw).toUpperCase();
+    if (key === 'types') return queryTypeNames[upper] || queryTypeNames[Number(upper)] || upper;
+    if (key === 'codes') return responseCodeNames[upper] || responseCodeNames[Number(upper)] || upper;
+    return upper;
+  };
   function timeLabel(seconds) {
     return dashboardTime.format(new Date(seconds * 1000));
   }
@@ -459,27 +517,32 @@
     byId('progress-label-' + key).textContent=percent === null ? translate('Usage data is unavailable') : `${translate('Usage')} ${fmt(percent)}%`;
   }
   function distribution(key, source, available) {
-    const entries=Object.entries(source || {}).filter(([,value])=>Number.isFinite(Number(value)) && Number(value)>0)
-      .sort((a,b)=>Number(b[1])-Number(a[1]));
-    if (entries.length>6) {
-      const rest=entries.splice(5);
-      entries.push(['Lainnya',rest.reduce((sum,[,value])=>sum+Number(value),0)]);
+    const entries=Object.entries(source || {}).map(([name,value])=>[distributionName(key,name),Number(value)])
+      .filter(([,value])=>Number.isFinite(value) && value>0)
+      .sort((a,b)=>b[1]-a[1]);
+    if (entries.length>7) {
+      const rest=entries.splice(6);
+      entries.push([translate('Other'),rest.reduce((sum,[,value])=>sum+value,0)]);
     }
     const target=byId('pie-' + key);
     if (!target || !window.Chart) return;
-    const labels=available && entries.length ? entries.map(([name])=>name) : ['Belum tersedia'];
+    const labels=available && entries.length ? entries.map(([name])=>name) : [translate('Not available')];
     const values=available && entries.length ? entries.map(([,value])=>Number(value)) : [1];
+    const total=available ? entries.reduce((sum,[,value])=>sum+value,0) : 0;
+    const summary=byId('summary-' + key);
+    if (summary) summary.textContent=available && total ? `${fmt(total)} ${translate('events')} · ${entries.length} ${translate('categories')}` : translate('No detailed statistics collected yet');
     const existing=charts.get('pie-' + key);
-    const data={labels,datasets:[{data:values,backgroundColor:labels[0]==='Belum tersedia'?[colors['chart-grid']]:labels.map((_,i)=>palette()[i%6]),borderColor:colors.surface,borderWidth:2,hoverOffset:4}]};
-    const options={responsive:true,maintainAspectRatio:false,animation:{duration:450},cutout:'58%',
-      plugins:{legend:{position:'right',labels:{color:colors.muted,boxWidth:10,boxHeight:10,padding:12,font:{size:11}}},
+    const unavailable=labels.length===1 && labels[0]===translate('Not available');
+    const data={labels,datasets:[{data:values,backgroundColor:unavailable?[colors['chart-grid']]:labels.map((_,i)=>palette()[i%6]),borderColor:colors.surface,borderWidth:2,hoverOffset:5}]};
+    const options={responsive:true,maintainAspectRatio:false,animation:{duration:450},
+      plugins:{legend:{position:'bottom',labels:{color:colors.muted,boxWidth:11,boxHeight:11,padding:14,font:{size:11}}},
         tooltip:{backgroundColor:colors.surface,titleColor:colors.ink,bodyColor:colors.ink,borderColor:colors.line,borderWidth:1,
           callbacks:{label:item=>{
             const total=item.dataset.data.reduce((sum,value)=>sum+Number(value||0),0);
             return ` ${item.label}: ${fmt(item.raw)} (${fmt(total ? Number(item.raw)/total*100 : 0)}%)`;
           }}}}};
     if (!existing) {
-      const created=new Chart(target,{type:'doughnut',data,options});
+      const created=new Chart(target,{type:'pie',data,options});
       created.themeRevision=themeRevision;
       charts.set('pie-' + key,created);
     } else {
@@ -509,6 +572,14 @@
     };
     const renderHistory=()=>{
       if (!payload) return;
+      const rows=payload.history||[];
+      const latest=rows.at(-1)||{};
+      const summary=(id,value)=>{const node=byId('history-summary-'+id);if(node)node.textContent=value;};
+      summary('cpu',latest.cpu_percent==null?'—':fmt(latest.cpu_percent,'%'));
+      summary('memory',latest.memory_used_mb==null?'—':fmt(latest.memory_used_mb,'MiB'));
+      summary('dns',latest.total_queries==null?'—':`${fmt(latest.total_queries)} ${translate('queries')} · ${fmt(latest.total_replies)} ${translate('replies')}`);
+      const qpsValues=rows.filter(row=>row.avg_qps!=null).map(row=>Number(row.avg_qps)).filter(Number.isFinite);
+      summary('qps',qpsValues.length?fmt(qpsValues.reduce((sum,value)=>sum+value,0)/qpsValues.length,'QPS'):'—');
       historyPlot('history-cpu',[['CPU usage','cpu_percent']],'%');
       historyPlot('history-memory',[['Memory used','memory_used_mb']],'MiB');
       historyPlot('history-dns',[['Total queries','total_queries'],['Total replies','total_replies']],'');
@@ -522,6 +593,23 @@
       .catch(error=>{state.textContent=error.message;state.dataset.active='false';});
     return;
   }
+  const enableStatsButton=byId('enable-extended-statistics');
+  if (enableStatsButton) enableStatsButton.addEventListener('click',async()=>{
+    const result=byId('extended-statistics-result');
+    const token=document.querySelector('meta[name="csrf-token"]')?.content||'';
+    enableStatsButton.disabled=true;
+    result.textContent=translate('Enabling detailed statistics…');
+    try {
+      const response=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':token},body:JSON.stringify({action:'monitoring-stats-enable'})});
+      const data=await response.json();
+      if(!response.ok||!data.ok)throw new Error(data.message||translate('Could not enable detailed statistics.'));
+      result.textContent=translate('Detailed statistics enabled. Collection begins with the next sample.');
+      setTimeout(refresh,1000);
+    } catch(error) {
+      result.textContent=error.message;
+      enableStatsButton.disabled=false;
+    }
+  });
   function render() {
     if (!payload) return;
     const rows = payload.history;
@@ -573,6 +661,12 @@
     }
     distribution('types',latest.query_types,latest.total_queries != null);
     distribution('codes',latest.response_codes,latest.total_queries != null);
+    const statisticsNotice=byId('extended-statistics-notice');
+    if(statisticsNotice){
+      const hasQueryTypes=Object.keys(latest.query_types||{}).length>0;
+      const hasResponseCodes=Object.keys(latest.response_codes||{}).length>0;
+      statisticsNotice.hidden=latest.total_queries==null||Number(latest.total_queries)<=0||(hasQueryTypes&&hasResponseCodes);
+    }
     plot('dns-totals',[
       ['Kueri',rows.map(row=>row.total_queries == null ? null : Number(row.total_queries))],
       ['Jawaban',rows.map(row=>row.total_replies == null ? null : Number(row.total_replies))]

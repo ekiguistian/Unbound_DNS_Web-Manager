@@ -15,6 +15,7 @@
     'Komposisi · Memori terpakai':'Composition · Memory used','Komposisi · Ruang disk terpakai':'Composition · Disk space used',
     'Memuat riwayat…':'Loading history…','Jendela live · 30 detik terakhir · diperbarui setiap detik':'Live window · last 30 seconds · refreshed every second',
     'Administrator username:':'Administrator username:','Nama pengguna administrator:':'Administrator username:',' (fixed)':' (fixed)',' (tetap)':' (fixed)',
+    'Akun Administrator':'Administrator Account','Username :':'Username:','Username : ':'Username: ',
     'Dikumpulkan setiap 30 detik · disimpan selama 30 hari · Asia/Jakarta (UTC+7)':'Collected every 30 seconds · retained for 30 days · Asia/Jakarta (UTC+7)',
     'QPS rata-rata':'Average QPS',
     'Riwayat 30 hari dimuat':'30-day history loaded','Belum ada riwayat monitoring.':'No history has been recorded yet.',
@@ -26,6 +27,7 @@
     'Pembaruan':'Updates','Akun':'Account','Last 30 Days':'Last 30 Days','Monitoring history':'Monitoring history',
     'Monitoring':'Monitoring','DNS Resolver':'DNS Resolver','Administrasi':'Administration','Keluar':'Log out','NTP aktif':'NTP active',
     'Lewati navigasi':'Skip navigation','Buka navigasi':'Open navigation','Tutup menu':'Close menu','Tema tampilan':'Appearance',
+    'Ciutkan navigasi':'Collapse navigation','Perluas navigasi':'Expand navigation','Tutup navigasi':'Close navigation',
     'Terang':'Light','Gelap':'Dark','Sistem':'System','Masuk':'Sign in','Masuk ke panel Unbound':'Sign in to Unbound',
     'Masuk untuk memantau server DNS dan mengelola konfigurasi Unbound.':'Sign in to monitor the DNS server and manage Unbound configuration.',
     'Nama pengguna':'Username','Password':'Password','Password baru':'New password','Ulangi password baru':'Confirm new password',
@@ -36,8 +38,8 @@
     'Statistik DNS':'DNS statistics','Laju kueri':'Query rate','Rasio cache hit':'Cache hit ratio','Latensi rekursi':'Recursion latency',
     'Sumber daya server':'Server resources','CPU':'CPU','Memori terpakai':'Memory used','Ruang disk terpakai':'Disk space used',
     'Jaringan':'Network','Trafik jaringan':'Network traffic','Statistik server':'Server statistics','Total kueri':'Total queries',
-    'Total jawaban':'Total replies','Total kueri dan jawaban · 10 menit':'Total queries and replies · 30 seconds',
-    'Load average · 10 menit':'Load average · 30 seconds','Beban rata-rata (1 / 5 / 15 menit)':'Load average (1 / 5 / 15 minutes)',
+    'Total jawaban':'Total replies','Total kueri dan jawaban · 30 detik':'Total queries and replies · 30 seconds',
+    'Load average · 30 detik':'Load average · 30 seconds','Beban rata-rata (1 / 5 / 15 menit)':'Load average (1 / 5 / 15 minutes)',
     'Waktu aktif Linux':'Linux uptime','Tipe kueri':'Query types','Kode respons':'Response codes','Distribusi tipe kueri DNS':'DNS query type distribution',
     'Distribusi kode respons DNS':'DNS response code distribution','Belum tersedia':'Not available','Memuat informasi server…':'Loading server information…',
     'Sampel terakhir · interval 30 detik':'Latest sample · 30-second interval','Menunggu data':'Waiting for data',
@@ -188,7 +190,13 @@
     'Gunakan 4–12 karakter untuk password baru.':'Use 4–12 characters for the new password.','Konfirmasi password belum cocok.':'The password confirmation does not match.',
     'Password saat ini salah.':'The current password is incorrect.','Buat password baru sebelum menggunakan panel.':'Set a new password before using the panel.',
     'Masukkan email pemulihan yang valid.':'Enter a valid recovery email.','Username administrator dikunci ke admin.':'The administrator username is fixed to admin.',
-    'Tampilan':'Appearance','Support me':'Support me'
+    'Tampilan':'Appearance','Support me':'Support me','Lainnya':'Other','Kategori':'Category',
+    'Peristiwa':'events','peristiwa':'events','kategori':'categories','categories':'categories','Belum ada statistik rinci yang dikumpulkan':'No detailed statistics collected yet',
+    'Statistik DNS rinci dinonaktifkan':'Detailed DNS statistics are disabled',
+    'Aktifkan extended statistics untuk mengumpulkan tipe kueri dan kode respons.':'Enable extended statistics to collect query types and response codes.',
+    'Aktifkan statistik rinci':'Enable detailed statistics','Mengaktifkan statistik rinci…':'Enabling detailed statistics…',
+    'Tidak dapat mengaktifkan statistik rinci.':'Could not enable detailed statistics.','Statistik rinci aktif. Pengumpulan dimulai pada sampel berikutnya.':'Detailed statistics enabled. Collection begins with the next sample.',
+    'kueri':'queries','jawaban':'replies'
   };
   const enToId = Object.fromEntries(Object.entries(idToEn).filter(([id,en])=>id!==en).map(([id,en])=>[en,id]));
   const textState=new WeakMap(),attrState=new WeakMap();

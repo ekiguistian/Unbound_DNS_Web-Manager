@@ -53,20 +53,20 @@ HTML;
                 ['/settings/account', 'Akun', 'fa-user-gear'],
             ]],
         ];
-        echo '<aside class="app-sidebar" id="app-sidebar"><a class="sidebar-brand" href="/"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span><span><strong>Unbound</strong><small>WEB MANAGER</small></span></a><nav class="sidebar-nav" aria-label="Navigasi admin">';
+        echo '<aside class="app-sidebar" id="app-sidebar"><a class="sidebar-brand" href="/" aria-label="Unbound Web Manager" title="Unbound Web Manager"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span><span><strong>Unbound</strong><small>WEB MANAGER</small></span></a><button class="sidebar-mobile-close" type="button" data-sidebar-close aria-label="Close navigation" title="Close navigation"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button><nav class="sidebar-nav" aria-label="Navigasi admin">';
         foreach ($groups as [$groupTitle, $items]) {
             echo '<div class="sidebar-group"><p class="sidebar-group-title">' . e($groupTitle) . '</p>';
             foreach ($items as [$href, $label, $icon]) {
                 $active = $href === '/' ? $path === '/' : ($path === $href || str_starts_with($path, $href . '/'));
                 $classes = $active ? 'nav-link nav-active' : 'nav-link';
-                echo '<a class="' . $classes . '" href="' . e($href) . '"' . ($active ? ' aria-current="page"' : '') . '><i class="fa-solid ' . e($icon) . '" aria-hidden="true"></i><span>' . e($label) . '</span></a>';
+                echo '<a class="' . $classes . '" href="' . e($href) . '" aria-label="' . e($label) . '" title="' . e($label) . '"' . ($active ? ' aria-current="page"' : '') . '><i class="fa-solid ' . e($icon) . '" aria-hidden="true"></i><span>' . e($label) . '</span></a>';
             }
             echo '</div>';
         }
-        echo '</nav><div class="sidebar-bottom"><div class="sidebar-time"><i class="fa-solid fa-clock" aria-hidden="true"></i><span><strong>System time</strong><small>Asia/Jakarta · UTC+7</small></span></div><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"><button type="submit" class="nav-link"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Keluar</span></button></form></div></aside><button class="sidebar-backdrop" type="button" data-sidebar-close aria-label="Tutup menu"></button>';
+        echo '</nav><div class="sidebar-bottom"><div class="sidebar-time" role="group" aria-label="System time · Asia/Jakarta UTC+7" title="System time · Asia/Jakarta UTC+7"><i class="fa-solid fa-clock" aria-hidden="true"></i><span><strong>System time</strong><small>Asia/Jakarta · UTC+7</small></span></div><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"><button type="submit" class="nav-link" aria-label="Log out" title="Log out"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Keluar</span></button></form></div></aside><button class="sidebar-backdrop" type="button" data-sidebar-close aria-label="Tutup menu"></button>';
     }
     echo '<div class="app-main-shell"><header class="app-topbar"><div class="topbar-start">';
-    if ($admin) echo '<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="Buka navigasi"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>';
+    if ($admin) echo '<button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse navigation" title="Collapse navigation"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>';
     if ($view === 'login') {
         echo '<span class="login-brand"><span class="brand-mark"><i class="fa-solid fa-server" aria-hidden="true"></i></span>Unbound Web Manager</span>';
     } else {

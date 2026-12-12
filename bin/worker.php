@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../app/functions.php';
+require_once __DIR__ . '/../app/monitoring.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -115,18 +116,8 @@ try {
     $misses = (int)readStat($stats, 'total.num.cachemiss');
     $replies = $hits + (int)readStat($stats, 'total.num.recursivereplies');
     $cacheRatio = ($hits + $misses) > 0 ? ($hits / ($hits + $misses)) * 100 : 0;
-    $queryTypes = [];
-    if (preg_match_all('/^num\.query\.type\.([A-Za-z0-9_-]+)=([0-9]+)$/m', $stats, $matches, PREG_SET_ORDER)) {
-        foreach ($matches as $match) {
-            $queryTypes[$match[1]] = (int)$match[2];
-        }
-    }
-    $responseCodes = [];
-    if (preg_match_all('/^num\.answer\.rcode\.([A-Za-z0-9_-]+)=([0-9]+)$/m', $stats, $matches, PREG_SET_ORDER)) {
-        foreach ($matches as $match) {
-            $responseCodes[$match[1]] = (int)$match[2];
-        }
-    }
+    $queryTypes = unbound_stat_distribution($stats, 'query_type');
+    $responseCodes = unbound_stat_distribution($stats, 'response_code');
 
     $recursionTotal = 0.0;
     $recursionWeight = 0;

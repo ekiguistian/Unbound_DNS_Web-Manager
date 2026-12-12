@@ -19,7 +19,7 @@ Unbound DNS Web Manager is a single-administrator web console for monitoring and
 | `public/assets/app.js`, `i18n.js`, `theme.js` | Vanilla JS interactions, charting, language switching, and theme preference. |
 | `public/assets/utilities.css`, `app.css`, `chart.umd.js`, `fontawesome/` | Locally served Tailwind utility build, UI styles, Chart.js, and Font Awesome Free assets. Keep licenses in `public/assets/THIRD-PARTY.txt`. |
 | `app/bootstrap.php` | Reads `/etc/unbound-web/.env`, sets Jakarta timezone, creates PDO/MySQL session, and applies web security headers. |
-| `app/functions.php`, `accounts.php`, `domains.php`, `filters.php`, `smtp.php` | Shared validation, authentication/session, domain/filter processing, and SMTP/OTP logic. |
+| `app/functions.php`, `monitoring.php`, `accounts.php`, `domains.php`, `filters.php`, `smtp.php` | Shared validation, statistics parsing, authentication/session, domain/filter processing, and SMTP/OTP logic. |
 | `app/CommandRunner.php` | Array-argument process runner with timeouts; never pass untrusted shell strings. |
 | `app/layout.php` | Shared dashboard layout, page helpers, navigation, and form helpers. |
 | `app/service-editor.php`, `resolver-controls.php`, `unbound-network.php`, `encrypted-dns.php`, `zabbix-install.php`, `zabbix-metrics.php` | Reusable settings page logic included by route pages. |
@@ -58,6 +58,7 @@ Run from the repository root. PHP syntax checks on Windows are useful for langua
 Get-ChildItem app,bin,public,tests -Recurse -Filter *.php | ForEach-Object { php -l $_.FullName }
 php tests/accounts.php
 php tests/filters.php
+php tests/monitoring.php
 node --check public/assets/app.js
 node --check public/assets/i18n.js
 python -m py_compile bin/manage.py bin/monitor.py bin/update.py bin/send-otp.py bin/zabbix-metrics.py
@@ -91,6 +92,7 @@ The Python network tests need Linux modules such as `fcntl`, so run them on Ubun
 
 - The default user-interface language is English. Indonesian is the second supported language and must be selectable from the shared interface. Keep locale changes consistent across pages, validation messages, empty states, notifications, and client-side interactions.
 - Follow a responsive TailAdmin-style admin dashboard: grouped sidebar, compact top bar, cards, clear status labels, accessible forms, and usable mobile navigation. Use the local Tailwind build in `public/assets/utilities.css`; do not add a CSS framework runtime.
+- The admin sidebar collapses to an icon rail on desktop, remembers the user's preference locally, and becomes an accessible off-canvas drawer on tablet/mobile with Escape/backdrop/close controls and focus containment.
 - Use vanilla JavaScript. Bundle Chart.js and Font Awesome Free locally. Do not use CDN assets, remote fonts, or runtime asset downloads.
 - Monitoring charts must use Chart.js from `public/assets/chart.umd.js`. Live samples are collected every second and the live dashboard/API display no more than the latest 30 seconds.
 - The **Last 30 Days** view retains and charts only CPU percentage, memory used, cumulative total replies, cumulative total queries, and average QPS. Store compact history in MySQL every 30 seconds and retain it for 30 days. Keep API responses bounded and chart-friendly.

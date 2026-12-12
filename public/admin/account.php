@@ -64,7 +64,7 @@ if ($mustChangePassword) notice('Sebelum menggunakan panel, buat password baru u
     <input type="hidden" name="csrf_token" value="<?=e(csrf_token())?>">
     <input type="hidden" name="action" value="account">
     <input type="hidden" name="username" value="admin">
-    <p class="text-sm">Nama pengguna administrator: <strong>admin</strong> (tetap)</p>
+    <p class="text-sm"><span>Akun Administrator</span><br><span>Username : </span><strong>admin</strong></p>
     <?php if (!$mustChangePassword): ?>
     <label class="block">Email pemulihan
       <input class="form-input" name="recovery_email" value="<?=e($account['recovery_email'])?>" type="email" autocomplete="email" maxlength="254">

@@ -52,7 +52,7 @@ for folder in app bin database public src share; do
     [[ ! -L $dest/$folder ]] || die "Folder aplikasi tidak boleh berupa symlink: $dest/$folder"
 done
 required_files=(
-    app/bootstrap.php app/CommandRunner.php app/functions.php app/domains.php app/accounts.php app/filters.php app/smtp.php app/layout.php
+    app/bootstrap.php app/CommandRunner.php app/functions.php app/monitoring.php app/domains.php app/accounts.php app/filters.php app/smtp.php app/layout.php
     app/service-editor.php app/resolver-controls.php app/unbound-network.php app/encrypted-dns.php app/zabbix-install.php app/zabbix-metrics.php
     bin/manage.py bin/monitor.py bin/worker.php bin/firewall.php bin/icmp.php bin/blocklist-sync.php bin/dnsperf-run.php
     bin/seed-domains.php bin/seed-filters.php bin/seed-account.php bin/send-otp.py bin/record-config.php bin/release-store.php

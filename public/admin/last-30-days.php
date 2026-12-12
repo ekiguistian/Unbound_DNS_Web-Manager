@@ -10,10 +10,10 @@ page_start('Last 30 Days', true);
     <span class="state-label" data-history-state role="status">Loading history…</span>
   </div>
   <div class="history-chart-grid">
-    <article class="panel history-chart-card"><h2>CPU usage</h2><div class="history-chart"><canvas id="history-cpu" role="img" aria-label="CPU usage history for 30 days"></canvas></div></article>
-    <article class="panel history-chart-card"><h2>Memory used</h2><div class="history-chart"><canvas id="history-memory" role="img" aria-label="Memory usage history for 30 days"></canvas></div></article>
-    <article class="panel history-chart-card"><h2>Total queries and replies</h2><div class="history-chart"><canvas id="history-dns" role="img" aria-label="Total DNS queries and replies history for 30 days"></canvas></div></article>
-    <article class="panel history-chart-card"><h2>Average QPS</h2><div class="history-chart"><canvas id="history-qps" role="img" aria-label="Average DNS queries per second history for 30 days"></canvas></div></article>
+    <article class="panel history-chart-card"><div class="history-chart-heading"><h2>CPU usage</h2><strong id="history-summary-cpu">—</strong></div><div class="history-chart"><canvas id="history-cpu" role="img" aria-label="CPU usage history for 30 days"></canvas></div></article>
+    <article class="panel history-chart-card"><div class="history-chart-heading"><h2>Memory used</h2><strong id="history-summary-memory">—</strong></div><div class="history-chart"><canvas id="history-memory" role="img" aria-label="Memory usage history for 30 days"></canvas></div></article>
+    <article class="panel history-chart-card"><div class="history-chart-heading"><h2>Total queries and replies</h2><strong id="history-summary-dns">—</strong></div><div class="history-chart"><canvas id="history-dns" role="img" aria-label="Total DNS queries and replies history for 30 days"></canvas></div></article>
+    <article class="panel history-chart-card"><div class="history-chart-heading"><h2>Average QPS</h2><strong id="history-summary-qps">—</strong></div><div class="history-chart"><canvas id="history-qps" role="img" aria-label="Average DNS queries per second history for 30 days"></canvas></div></article>
   </div>
 </section>
 <?php page_end(); ?>

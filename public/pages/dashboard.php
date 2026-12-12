@@ -46,13 +46,18 @@ $groups = [
   <?php foreach (['queries'=>'Total kueri','replies'=>'Total jawaban','load'=>'Beban rata-rata (1 / 5 / 15 menit)','uptime'=>'Waktu aktif Linux','types'=>'Tipe kueri','codes'=>'Kode respons'] as $id=>$label): ?>
     <div><dt><?=e($label)?></dt><dd id="detail-<?=e($id)?>">—</dd></div>
   <?php endforeach; ?></dl>
+    <div id="extended-statistics-notice" class="panel monitoring-notice mt-5" hidden role="status">
+      <div><strong>Detailed DNS statistics are disabled</strong><p>Enable extended statistics to collect query types and response codes.</p></div>
+      <button id="enable-extended-statistics" class="btn-secondary" type="button">Enable detailed statistics</button>
+      <p id="extended-statistics-result" class="monitoring-notice-result" aria-live="polite"></p>
+    </div>
     <div class="distribution-grid mt-5">
-      <article class="distribution-card"><h3>Tipe kueri</h3><div class="distribution-plot"><canvas id="pie-types" aria-label="Distribusi tipe kueri DNS" role="img"></canvas></div></article>
-      <article class="distribution-card"><h3>Kode respons</h3><div class="distribution-plot"><canvas id="pie-codes" aria-label="Distribusi kode respons DNS" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Tipe kueri</h3><p class="distribution-summary" id="summary-types">Menunggu data…</p><div class="distribution-plot"><canvas id="pie-types" aria-label="Distribusi tipe kueri DNS" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Kode respons</h3><p class="distribution-summary" id="summary-codes">Menunggu data…</p><div class="distribution-plot"><canvas id="pie-codes" aria-label="Distribusi kode respons DNS" role="img"></canvas></div></article>
     </div>
     <div class="distribution-grid mt-4">
-      <article class="distribution-card"><h3>Total kueri dan jawaban · 10 menit</h3><div class="distribution-plot"><canvas id="chart-dns-totals" aria-label="Tren total kueri dan jawaban DNS" role="img"></canvas></div></article>
-      <article class="distribution-card"><h3>Load average · 10 menit</h3><div class="distribution-plot"><canvas id="chart-load" aria-label="Tren load average satu, lima, dan lima belas menit" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Total kueri dan jawaban · 30 detik</h3><div class="distribution-plot"><canvas id="chart-dns-totals" aria-label="Tren total kueri dan jawaban DNS" role="img"></canvas></div></article>
+      <article class="distribution-card"><h3>Load average · 30 detik</h3><div class="distribution-plot"><canvas id="chart-load" aria-label="Tren load average satu, lima, dan lima belas menit" role="img"></canvas></div></article>
     </div>
   </section>
 </div>
