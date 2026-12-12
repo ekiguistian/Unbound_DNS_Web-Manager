@@ -86,7 +86,7 @@ server:
 
     # MODULE CONFIG
     module-config: "validator iterator"
-    val-permissive-mode: no
+    val-permissive-mode: yes
 
 # FORWARD DNS (Gunakan DNS-over-TLS agar bebas dari intersep UDP/NAT)
 forward-zone:
